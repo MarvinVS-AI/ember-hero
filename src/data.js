@@ -443,7 +443,7 @@ export const ENEMY_TYPES = {
     id: 'cultist',
     name: 'Cultista Arcano',
     role: 'ranged',
-    hp: 58,
+    hp: 40,
     speed: 68,
     damage: 18,
     radius: 14,
