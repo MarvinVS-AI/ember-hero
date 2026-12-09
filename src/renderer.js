@@ -721,16 +721,17 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(time * 9 + b.angle);
+      // Sprite already has its own glow: no background disc behind it
+      if (this._drawRotSprite(ctx, 'proj_orbit_blade', 30, 0)) {
+        ctx.restore();
+        continue;
+      }
       ctx.globalAlpha = 0.25;
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.arc(0, 0, 15, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      if (this._drawRotSprite(ctx, 'proj_orbit_blade', 30, 0)) {
-        ctx.restore();
-        continue;
-      }
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.moveTo(0, -13);
