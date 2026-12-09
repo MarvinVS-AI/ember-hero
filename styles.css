@@ -1473,3 +1473,18 @@ html, body {
   white-space: nowrap;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
 }
+
+/* Weapon icons (images instead of emoji) */
+.wico {
+  display: block;
+  width: 1.4em;
+  height: 1.4em;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.equip-chip-ico .wico { width: 28px; height: 28px; margin: 0 auto; }
+.inv-ico .wico { width: 34px; height: 34px; }
+.reveal-badge .wico { width: 56px; height: 56px; }
+.wico-sm { display: inline-block; width: 18px; height: 18px; vertical-align: -4px; }

@@ -24,6 +24,13 @@ import {
 import { audio } from './audio.js';
 import { HERO_THEMES, renderHeroSheetPortrait } from './pixelHero.js';
 
+// Weapon icon as an image, with the emoji as fallback if it fails to load
+function weaponIcon(tpl, cls = '') {
+  if (!tpl.img) return tpl.icon;
+  const fb = String(tpl.icon).replace(/"/g, '&quot;');
+  return `<img class="wico ${cls}" src="${tpl.img}" alt="" draggable="false" onerror="this.replaceWith(document.createTextNode('${fb}'))">`;
+}
+
 const DASH_CIRC = 175.93;
 
 export class UIController {
@@ -403,7 +410,7 @@ export class UIController {
             <span style="color:#b0a39a">${label}</span>
             <span style="color:${rar.color}">${rar.name}</span>
           </div>
-          <div class="sheet-gear-name">${tpl.icon} ${tpl.name}</div>
+          <div class="sheet-gear-name">${weaponIcon(tpl, 'wico-sm')} ${tpl.name}</div>
           <div class="sheet-gear-sub">Dano ${st.damage} • DPS ${st.dps}</div>
         </button>
       `;
@@ -450,7 +457,7 @@ export class UIController {
       const stats = computeItemStats(item);
       return `
         <div class="equip-chip" style="border-color:${rar.color}66">
-          <div class="equip-chip-ico">${tpl.icon}</div>
+          <div class="equip-chip-ico">${weaponIcon(tpl)}</div>
           <div style="min-width:0">
             <div class="equip-chip-label">${label} • <span style="color:${rar.color}">${rar.name}</span></div>
             <div class="equip-chip-name">${tpl.name} <span style="color:#fbbf24;font-size:11px">(${stats.damage} ATQ)</span></div>
@@ -564,7 +571,7 @@ export class UIController {
 
       return `
         <div class="inv-item ${isEq ? 'equipped' : ''}" style="border-left-color:${rar.color}">
-          <div class="inv-ico" style="box-shadow:inset 0 0 12px ${rar.glow}">${tpl.icon}</div>
+          <div class="inv-ico" style="box-shadow:inset 0 0 12px ${rar.glow}">${weaponIcon(tpl)}</div>
           <div class="inv-info">
             <div class="inv-title-row">
               <span class="inv-name">${tpl.name}</span>
@@ -636,7 +643,7 @@ export class UIController {
 
     this.$.chestRevealContent.innerHTML = `
       <div class="modal-kicker" style="color:${rar.color}">${rar.name.toUpperCase()} • ${item.slot === 'weapon' ? 'ARMA PRINCIPAL' : 'SUB-ARMA'}</div>
-      <div class="reveal-badge" style="border-color:${rar.color};box-shadow:0 0 30px ${rar.glow}">${tpl.icon}</div>
+      <div class="reveal-badge" style="border-color:${rar.color};box-shadow:0 0 30px ${rar.glow}">${weaponIcon(tpl)}</div>
       <h2 class="modal-title" style="color:${rar.color};margin-bottom:4px">${tpl.name}</h2>
       <p class="result-sub" style="margin-bottom:10px">${tpl.desc}</p>
       <div class="compare-box">

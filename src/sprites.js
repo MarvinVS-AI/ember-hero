@@ -9,8 +9,36 @@ const SPRITE_PATHS = {
   enemy_cultist: './assets/sprites/enemy_cultist.webp',
   boss_bone_warden: './assets/sprites/boss_bone_warden.webp',
   boss_crimson_reaver: './assets/sprites/boss_crimson_reaver.webp',
-  boss_ember_overlord: './assets/sprites/boss_ember_overlord.webp'
+  boss_ember_overlord: './assets/sprites/boss_ember_overlord.webp',
+  // Hero holding each weapon (same body size/position as hero.webp, canvas a bit bigger)
+  hero_daggers: './assets/sprites/hero_daggers.webp',
+  hero_crossbow: './assets/sprites/hero_crossbow.webp',
+  hero_staff: './assets/sprites/hero_staff.webp',
+  // Projectiles (point to the right)
+  proj_bolt: './assets/sprites/proj_bolt.webp',
+  proj_dagger: './assets/sprites/proj_dagger.webp',
+  proj_arcane_orb: './assets/sprites/proj_arcane_orb.webp',
+  proj_fire_orb: './assets/sprites/proj_fire_orb.webp',
+  proj_orbit_blade: './assets/sprites/proj_orbit_blade.webp'
 };
+
+// No white hit-flash needed for these
+const NO_FLASH = new Set(['hero_portrait', 'proj_bolt', 'proj_dagger', 'proj_arcane_orb', 'proj_fire_orb', 'proj_orbit_blade']);
+
+// Hero sprite per weapon style. heightRatio = canvas height / hero.webp height,
+// so the body is drawn at the same size whatever the weapon.
+export const HERO_VARIANTS = {
+  melee_arc: { key: 'hero', heightRatio: 1 },
+  rapid_flurry: { key: 'hero_daggers', heightRatio: 206 / 189 },
+  pierce_bolt: { key: 'hero_crossbow', heightRatio: 206 / 189 },
+  arcane_blast: { key: 'hero_staff', heightRatio: 206 / 189 }
+};
+
+export function getHeroVariant(style) {
+  const v = HERO_VARIANTS[style];
+  if (v && loaded[v.key]) return v;
+  return HERO_VARIANTS.melee_arc;
+}
 
 const loaded = {};
 const flashCache = {};
@@ -32,7 +60,7 @@ function loadOne(key, src, attempt = 0) {
   img.decoding = 'async';
   img.onload = () => {
     loaded[key] = img;
-    if (key !== 'hero_portrait') {
+    if (!NO_FLASH.has(key)) {
       flashCache[key] = buildWhiteFlash(img);
     }
   };

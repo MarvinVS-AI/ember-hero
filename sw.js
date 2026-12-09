@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ember-hero-v9';
+const CACHE_NAME = 'ember-hero-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,21 @@ const ASSETS = [
   './assets/sprites/boss_bone_warden.webp',
   './assets/sprites/boss_crimson_reaver.webp',
   './assets/sprites/boss_ember_overlord.webp',
+  './assets/sprites/hero_daggers.webp',
+  './assets/sprites/hero_crossbow.webp',
+  './assets/sprites/hero_staff.webp',
+  './assets/sprites/proj_bolt.webp',
+  './assets/sprites/proj_dagger.webp',
+  './assets/sprites/proj_arcane_orb.webp',
+  './assets/sprites/proj_fire_orb.webp',
+  './assets/sprites/proj_orbit_blade.webp',
+  './assets/sprites/icon_greatsword.webp',
+  './assets/sprites/icon_daggers.webp',
+  './assets/sprites/icon_crossbow.webp',
+  './assets/sprites/icon_staff.webp',
+  './assets/sprites/icon_orbit_blades.webp',
+  './assets/sprites/icon_chain_lightning.webp',
+  './assets/sprites/icon_fire_orb.webp',
   './assets/audio/sword.mp3',
   './assets/audio/sword2.mp3',
   './assets/audio/dagger.mp3',

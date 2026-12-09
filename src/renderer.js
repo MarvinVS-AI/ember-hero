@@ -1,6 +1,15 @@
 import { RARITIES } from './data.js';
 import { drawPixelHero, HERO_THEMES } from './pixelHero.js';
-import { getSprite, getFlashSprite, getCrispSprite } from './sprites.js';
+import { getSprite, getFlashSprite, getCrispSprite, getHeroVariant } from './sprites.js';
+
+// Player projectile sprites: h = drawn height in multiples of p.radius,
+// head = anchor the front (orb head) on the projectile position.
+const PROJ_SPRITES = {
+  bolt: { key: 'proj_bolt', h: 0.75, head: 0 },
+  dagger: { key: 'proj_dagger', h: 1.0, head: 0 },
+  arcane: { key: 'proj_arcane_orb', h: 2.7, head: 1, pulse: true },
+  fireball: { key: 'proj_fire_orb', h: 2.6, head: 1, pulse: true }
+};
 
 function hash2(x, y) {
   let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -242,12 +251,13 @@ export class GameRenderer {
     this._drawPickups(ctx, state.pickups, time);
 
     // 5. Dash Afterimages
-    const heroFlash = getFlashSprite('hero');
+    const ghostVar = getHeroVariant(state.stats.weaponTemplate.style);
+    const heroFlash = getFlashSprite(ghostVar.key);
     for (const ghost of state.afterimages) {
       ctx.save();
       ctx.globalAlpha = ghost.alpha * 0.42;
       if (heroFlash) {
-        this._blitCrisp(ctx, 'hero', 56, ghost.x, ghost.y - 6, { flash: true, flip: Math.cos(hero.facing) < -0.15 });
+        this._blitCrisp(ctx, ghostVar.key, 56 * ghostVar.heightRatio, ghost.x, ghost.y - 6, { flash: true, flip: Math.cos(hero.facing) < -0.15 });
       } else {
         ctx.fillStyle = '#ffb347';
         ctx.beginPath();
@@ -286,7 +296,7 @@ export class GameRenderer {
 
     // 9. Melee Slash Arcs & Lightning Bolts & Shockwaves
     this._drawSlashes(ctx, state.slashes);
-    this._drawLightning(ctx, state.lightnings);
+    this._drawLightning(ctx, state.lightnings, time);
     this._drawShockwaves(ctx, state.shockwaves);
 
     // 10. Projectiles (player + enemy)
@@ -553,11 +563,12 @@ export class GameRenderer {
     }
 
     const facingLeft = Math.cos(h.facing) < -0.15;
-    const sprite = h.hitFlash > 0 ? getFlashSprite('hero') : getSprite('hero');
+    const variant = getHeroVariant(h.weaponStyle);
+    const sprite = h.hitFlash > 0 ? getFlashSprite(variant.key) : getSprite(variant.key);
 
     if (sprite) {
       const targetH = h.spriteHeight || 58;
-      const targetW = (sprite.width / sprite.height) * targetH;
+      const targetW = (192 / 189) * targetH; // body width (shadow), same for every weapon
       const theme = HERO_THEMES[h.themeId] || HERO_THEMES.ember;
 
       // Ground shadow
@@ -568,7 +579,7 @@ export class GameRenderer {
 
       // Walk hop / idle breathing (vertical only, so the pixels stay on the grid)
       const bob = h.dashing ? 2 : h.moving ? Math.abs(Math.sin(time * 14)) * 4.5 : Math.sin(time * 3.4) * 1.2;
-      this._blitCrisp(ctx, 'hero', targetH, h.x, h.y - bob - 6, {
+      this._blitCrisp(ctx, variant.key, targetH * variant.heightRatio, h.x, h.y - bob - 6, {
         flash: h.hitFlash > 0,
         filter: theme.filter,
         flip: facingLeft
@@ -716,6 +727,10 @@ export class GameRenderer {
       ctx.arc(0, 0, 15, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+      if (this._drawRotSprite(ctx, 'proj_orbit_blade', 30, 0)) {
+        ctx.restore();
+        continue;
+      }
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.moveTo(0, -13);
@@ -757,27 +772,73 @@ export class GameRenderer {
     }
   }
 
-  _drawLightning(ctx, lightnings) {
+  _drawLightning(ctx, lightnings, time = 0) {
+    // Jagged bolt + small branches + sparks. No shadowBlur (slow on phones):
+    // the glow is a wide translucent stroke under the white core.
+    const tick = Math.floor(time * 30);
     for (const l of lightnings) {
       const alpha = l.timer / l.duration;
+      const pts = l.points;
+      if (!pts || pts.length < 2) continue;
+      // Build the jagged path (re-jittered a few times per second = crackle)
+      const path = [pts[0]];
+      const branches = [];
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1], p1 = pts[i];
+        const dx = p1.x - p0.x, dy = p1.y - p0.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const steps = Math.max(2, Math.min(7, Math.round(len / 22)));
+        for (let k = 1; k < steps; k++) {
+          const t = k / steps;
+          const r = hash2(i * 13.1 + k * 3.7, tick + i) - 0.5;
+          const off = r * Math.min(18, len * 0.22);
+          const q = { x: p0.x + dx * t + nx * off, y: p0.y + dy * t + ny * off };
+          path.push(q);
+          if (hash2(k * 7.3 + i, tick * 0.5 + i * 2.1) > 0.72) {
+            const side = r > 0 ? 1 : -1;
+            const bl = 10 + hash2(i, k + tick) * 14;
+            const ang = Math.atan2(dy, dx) + side * (0.6 + hash2(k, i) * 0.6);
+            const mid = { x: q.x + Math.cos(ang) * bl * 0.55 + nx * side * 3, y: q.y + Math.sin(ang) * bl * 0.55 + ny * side * 3 };
+            branches.push([q, mid, { x: q.x + Math.cos(ang) * bl, y: q.y + Math.sin(ang) * bl }]);
+          }
+        }
+        path.push(p1);
+      }
+      const stroke = (list, w, color, a) => {
+        ctx.globalAlpha = alpha * a;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(list[0].x, list[0].y);
+        for (let j = 1; j < list.length; j++) ctx.lineTo(list[j].x, list[j].y);
+        ctx.stroke();
+      };
       ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = '#38bdf8';
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
-      l.points.forEach((pt, idx) => {
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.stroke();
-
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      stroke(path, 11, '#38bdf8', 0.22);
+      stroke(path, 5, '#7dd3fc', 0.85);
+      stroke(path, 2, '#ffffff', 1);
+      for (const br of branches) {
+        stroke(br, 3, '#7dd3fc', 0.7);
+        stroke(br, 1.2, '#ffffff', 0.9);
+      }
+      // Impact sparks on every hit point
+      ctx.fillStyle = '#e0f2fe';
+      for (let i = 1; i < pts.length; i++) {
+        const pt = pts[i];
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 9 * alpha + 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+        for (let k = 0; k < 4; k++) {
+          const ang = hash2(i * 5.1 + k, tick) * Math.PI * 2;
+          const d = 5 + (1 - alpha) * 14;
+          ctx.fillRect(pt.x + Math.cos(ang) * d - 1, pt.y + Math.sin(ang) * d - 1, 2, 2);
+        }
+      }
       ctx.restore();
     }
   }
@@ -813,6 +874,15 @@ export class GameRenderer {
       ctx.arc(0, 0, p.radius * 2.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+
+      const spr = p.fromEnemy ? null : PROJ_SPRITES[p.kind];
+      if (spr) {
+        const pulse = spr.pulse ? 1 + Math.sin(time * 20) * 0.06 : 1;
+        if (this._drawRotSprite(ctx, spr.key, p.radius * spr.h * pulse, spr.head)) {
+          ctx.restore();
+          continue;
+        }
+      }
 
       if (p.fromEnemy) {
         ctx.fillStyle = p.color;
@@ -851,6 +921,21 @@ export class GameRenderer {
       }
       ctx.restore();
     }
+  }
+
+  /**
+   * Draws a pre-scaled sprite in the current (rotated) transform.
+   * cssH = drawn height; head = 0 centres the sprite, 1 puts the right edge
+   * minus half the height (the orb head / arrow tip area) on the origin.
+   */
+  _drawRotSprite(ctx, key, cssH, head) {
+    const img = getCrispSprite(key, cssH * this.dpr);
+    if (!img) return false;
+    const h = cssH;
+    const w = (img.width / img.height) * h;
+    const ox = head ? -(w - h / 2) : -w / 2;
+    ctx.drawImage(img, ox, -h / 2, w, h);
+    return true;
   }
 
   _drawParticles(ctx, particles) {
