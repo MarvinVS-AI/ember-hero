@@ -15,8 +15,9 @@ const SPRITE_PATHS = {
   hero_crossbow: './assets/sprites/hero_crossbow.webp',
   hero_staff: './assets/sprites/hero_staff.webp',
   // Greatsword split in two so the blade can swing (see assets/novas_armas/split_sword.py)
-  hero_body_greatsword: './assets/sprites/hero_body_greatsword.webp',
   weapon_greatsword: './assets/sprites/weapon_greatsword.webp',
+  hero_body_greatsword_noarm: './assets/sprites/hero_body_greatsword_noarm.webp',
+  arm_greatsword: './assets/sprites/arm_greatsword.webp',
   // Projectiles (point to the right)
   proj_bolt: './assets/sprites/proj_bolt.webp',
   proj_dagger: './assets/sprites/proj_dagger.webp',
@@ -36,7 +37,10 @@ export const HERO_VARIANTS = {
     heightRatio: 1,
     // Body without the sword + the sword drawn on its own, rotating around the hand.
     // x0/y0 = where the weapon sprite sits inside hero.webp, px/py = hand pivot in it.
-    body: 'hero_body_greatsword',
+    // Body without arm/sword, the arm (pivot = shoulder) and the sword (pivot = hand).
+    // x0/y0 = where each part sits inside hero.webp, px/py = its pivot inside the part.
+    body: 'hero_body_greatsword_noarm',
+    arm: { key: 'arm_greatsword', x0: 109, y0: 56, w: 24, h: 54, px: 9, py: 6 },
     weapon: { key: 'weapon_greatsword', x0: 115, y0: 91, w: 77, h: 98, px: 11, py: 15 }
   },
   rapid_flurry: { key: 'hero_daggers', heightRatio: 206 / 189 },

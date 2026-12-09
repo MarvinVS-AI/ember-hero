@@ -16,7 +16,7 @@ const PROJ_SPRITES = {
 // then an eased return to rest. Angles in radians, positive = blade swings
 // forward/down in the hero's facing direction.
 const SWING_UP = -2.0;   // raised behind the head
-const SWING_DOWN = 0.9;  // follow-through
+const SWING_DOWN = 0.45; // follow-through
 const easeOut = (t) => 1 - (1 - t) * (1 - t);
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 function swingPose(h) {
@@ -618,12 +618,12 @@ export class GameRenderer {
       const bob = h.dashing ? 2 : h.moving ? Math.abs(Math.sin(time * 14)) * 4.5 : Math.sin(time * 3.4) * 1.2;
 
       // Split body + swinging weapon (greatsword)
-      if (variant.body && getSprite(variant.body) && getSprite(variant.weapon.key)) {
+      if (variant.body && getSprite(variant.body) && getSprite(variant.arm.key) && getSprite(variant.weapon.key)) {
         const swing = swingPose(h);
         const lunge = swing.lunge * (facingLeft ? -1 : 1);
         const opts = { flash: h.hitFlash > 0, filter: theme.filter, flip: facingLeft };
         this._blitCrisp(ctx, variant.body, targetH, h.x + lunge, h.y - bob - 6, opts);
-        this._drawHeldWeapon(ctx, variant.weapon, targetH, h.x + lunge, h.y - bob - 6, swing.angle, opts);
+        this._drawArmAndWeapon(ctx, variant, targetH, h.x + lunge, h.y - bob - 6, swing.angle, opts);
         return;
       }
 
@@ -651,23 +651,35 @@ export class GameRenderer {
    * Draws a hand-held weapon sprite rotated by `angle` around the hand pivot.
    * (x, y) = centre of the 192x189 hero sprite, cssH = its drawn height.
    */
-  _drawHeldWeapon(ctx, wp, cssH, x, y, angle, opts) {
+  _drawArmAndWeapon(ctx, variant, cssH, x, y, angle, opts) {
     const k = cssH / 189; // css px per sprite px
     const dir = opts.flip ? -1 : 1;
+    const arm = variant.arm, wp = variant.weapon;
     if (Math.abs(angle) < 0.004) {
-      // At rest: pixel-exact blit, lined up with the body like the original sprite
-      const cx = x + (wp.x0 + wp.w / 2 - 96) * k * dir;
-      const cy = y + (wp.y0 + wp.h / 2 - 94.5) * k;
-      this._blitCrisp(ctx, wp.key, wp.h * k, cx, cy, opts);
+      // At rest: pixel-exact blits, lined up with the body like the original sprite
+      for (const part of [arm, wp]) {
+        const cx = x + (part.x0 + part.w / 2 - 96) * k * dir;
+        const cy = y + (part.y0 + part.h / 2 - 94.5) * k;
+        this._blitCrisp(ctx, part.key, part.h * k, cx, cy, opts);
+      }
       return;
     }
-    const img = getCrispSprite(wp.key, wp.h * k * this.dpr, opts);
-    if (!img) return;
+    const armImg = getCrispSprite(arm.key, arm.h * k * this.dpr, opts);
+    const wpImg = getCrispSprite(wp.key, wp.h * k * this.dpr, opts);
+    if (!armImg || !wpImg) return;
+    // Most of the swing comes from the shoulder, the rest from the wrist
+    const armAngle = angle * 0.75;
+    const wristAngle = angle - armAngle;
+    const sx = arm.x0 + arm.px, sy = arm.y0 + arm.py; // shoulder (hero sprite px)
+    const hx = wp.x0 + wp.px, hy = wp.y0 + wp.py;     // hand
     ctx.save();
-    ctx.translate(x + (wp.x0 + wp.px - 96) * k * dir, y + (wp.y0 + wp.py - 94.5) * k);
-    ctx.scale(dir, 1);
-    ctx.rotate(angle);
-    ctx.drawImage(img, -wp.px * k, -wp.py * k, wp.w * k, wp.h * k);
+    ctx.translate(x + (sx - 96) * k * dir, y + (sy - 94.5) * k);
+    ctx.scale(dir * k, k); // from here on: hero sprite pixels, facing right
+    ctx.rotate(armAngle);
+    ctx.drawImage(armImg, -arm.px, -arm.py, arm.w, arm.h);
+    ctx.translate(hx - sx, hy - sy);
+    ctx.rotate(wristAngle);
+    ctx.drawImage(wpImg, -wp.px, -wp.py, wp.w, wp.h);
     ctx.restore();
   }
 
