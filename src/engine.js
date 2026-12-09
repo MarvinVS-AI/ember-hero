@@ -498,8 +498,8 @@ export class GameEngine {
           arc,
           radius,
           color: rarColor,
-          timer: 0.17,
-          duration: 0.17
+          timer: 0.26, // visual only
+          duration: 0.26
         });
         for (const e of s.enemies) {
           if (e.hp <= 0) continue;

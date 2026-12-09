@@ -833,25 +833,36 @@ export class GameRenderer {
   }
 
   _drawSlashes(ctx, slashes) {
+    // Translucent fire-orange cone over the area the swing hits.
+    // It sweeps open fast, then fades. No shadowBlur (slow on phones).
     for (const s of slashes) {
-      const alpha = s.timer / s.duration;
+      const t = 1 - s.timer / s.duration;            // 0 -> 1
+      const open = Math.min(1, t / 0.35);            // sweep in the first ~60ms
+      const fade = t < 0.35 ? 1 : 1 - (t - 0.35) / 0.65;
+      const half = s.arc / 2;
+      const a0 = -half, a1 = -half + s.arc * (1 - (1 - open) * (1 - open));
+      const r = s.radius;
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(s.angle);
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = s.color;
-      ctx.shadowColor = s.color;
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = 18 * alpha;
+      ctx.globalAlpha = Math.max(0, fade);
+      const g = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
+      g.addColorStop(0, 'rgba(255, 150, 50, 0)');
+      g.addColorStop(0.55, 'rgba(255, 140, 40, 0.16)');
+      g.addColorStop(0.9, 'rgba(255, 120, 30, 0.34)');
+      g.addColorStop(1, 'rgba(255, 110, 25, 0.12)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+      // bright leading edge along the outer rim
+      ctx.strokeStyle = 'rgba(255, 190, 90, 0.7)';
+      ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, 0, s.radius * 0.85, -s.arc / 2, s.arc / 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#fff9eb';
-      ctx.lineWidth = 6 * alpha;
-      ctx.beginPath();
-      ctx.arc(0, 0, s.radius * 0.88, -s.arc / 2.2, s.arc / 2.2);
+      ctx.arc(0, 0, r * 0.97, a0, a1);
       ctx.stroke();
       ctx.restore();
     }
