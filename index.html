@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b090e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Ember Hero</title>
+  <link rel="manifest" href="./manifest.webmanifest?v=2" />
+  <link rel="shortcut icon" href="./favicon.ico?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png?v=2" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./assets/icon-512.png?v=2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <canvas id="game-canvas" aria-label="Arena de combate Ember Hero"></canvas>
+
+    <!-- IN-RUN HUD -->
+    <div id="hud" class="hidden">
+      <div class="xp-strip">
+        <div class="xp-bar-track">
+          <div id="hud-xp-fill" class="xp-bar-fill"></div>
+        </div>
+        <div id="hud-level" class="xp-level-pill">NV 1</div>
+      </div>
+
+      <div class="hud-top">
+        <div class="hud-chip hud-stage">
+          <span id="hud-chapter">CAP 1</span>
+          <span class="dot">•</span>
+          <span id="hud-wave">ONDA 1/5</span>
+        </div>
+        <div class="hud-right-group">
+          <div class="hud-chip hud-gold">
+            <span class="ico-gold">●</span>
+            <span id="hud-gold">0</span>
+          </div>
+          <div class="hud-chip hud-kills">
+            <span>☠</span>
+            <span id="hud-kills">0</span>
+          </div>
+          <button id="btn-hud-music" class="icon-btn" type="button" aria-label="Alternar música">🎵</button>
+          <button id="btn-hud-mute" class="icon-btn" type="button" aria-label="Alternar som">🔊</button>
+          <button id="btn-hud-pause" class="icon-btn" type="button" aria-label="Pausar">❚❚</button>
+        </div>
+      </div>
+
+      <!-- BOSS HEALTH BAR -->
+      <div id="boss-hud" class="boss-hud hidden">
+        <div class="boss-name-row">
+          <span class="boss-skull">👑</span>
+          <span id="boss-name">Guardião Ósseo</span>
+          <span id="boss-hp-text" class="boss-hp-text">100%</span>
+        </div>
+        <div class="boss-bar-track">
+          <div id="boss-hp-fill" class="boss-bar-fill"></div>
+        </div>
+      </div>
+
+      <!-- BANNER / WAVE ANNOUNCEMENT -->
+      <div id="run-banner" class="run-banner hidden"></div>
+
+      <!-- BOTTOM CONTROLS & STATUS -->
+      <div class="hud-bottom">
+        <div id="hud-buffs" class="hud-buffs"></div>
+        <button id="btn-dash" class="dash-btn" type="button" aria-label="Esquivar">
+          <svg class="dash-ring" viewBox="0 0 64 64">
+            <circle class="dash-ring-bg" cx="32" cy="32" r="28"></circle>
+            <circle id="dash-ring-fg" class="dash-ring-fg" cx="32" cy="32" r="28"></circle>
+          </svg>
+          <span class="dash-icon">⚡</span>
+          <span class="dash-label">DASH</span>
+          <span class="dash-key">ESP</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- CAMP / META-PROGRESSION OVERLAY -->
+    <div id="camp-overlay" class="camp-overlay">
+      <header class="camp-header">
+        <div class="brand">
+          <img src="./assets/icon-192.png" alt="Ember Hero" class="brand-icon" />
+          <div>
+            <h1 class="brand-title">EMBER HERO</h1>
+            <div class="brand-sub" id="camp-power-badge">Poder: 100</div>
+          </div>
+        </div>
+        <div class="currencies">
+          <div class="currency-pill gold" title="Ouro">
+            <span class="ico-gold">●</span>
+            <span id="camp-gold">0</span>
+          </div>
+          <div class="currency-pill crystal" title="Cristais de Forja">
+            <span class="ico-crystal">◆</span>
+            <span id="camp-crystals">0</span>
+          </div>
+          <button id="btn-camp-music" class="icon-btn" type="button" aria-label="Alternar música">🎵</button>
+          <button id="btn-camp-mute" class="icon-btn" type="button" aria-label="Alternar som">🔊</button>
+        </div>
+      </header>
+
+      <main class="camp-content">
+        <!-- TAB: PLAY / CAMPAIGN -->
+        <section id="tab-play" class="camp-panel active">
+          <div class="camp-hero-spacer">
+            <div class="equipped-summary" id="camp-equipped-summary"></div>
+          </div>
+
+          <div class="chapter-card">
+            <div class="chapter-nav">
+              <button id="btn-chap-prev" class="chap-arrow" type="button" aria-label="Capítulo anterior">◀</button>
+              <div class="chapter-info">
+                <div class="chapter-kicker" id="chap-kicker">CAPÍTULO 1</div>
+                <h2 class="chapter-title" id="chap-title">Cripta das Cinzas</h2>
+                <p class="chapter-desc" id="chap-desc">Ruínas esquecidas sob a fogueira.</p>
+              </div>
+              <button id="btn-chap-next" class="chap-arrow" type="button" aria-label="Próximo capítulo">▶</button>
+            </div>
+            <div class="chapter-meta" id="chap-meta"></div>
+            <button id="btn-start-run" class="btn-primary-cta" type="button">
+              <span class="cta-glow"></span>
+              <span>⚔ ENTRAR NA MASMORRA</span>
+            </button>
+            <p class="controls-hint">Arraste para mover • Ataque automático • Botão ou Espaço para Dash</p>
+          </div>
+        </section>
+
+        <!-- TAB: HERO CHARACTER SHEET (PIXEL ART) -->
+        <section id="tab-hero" class="camp-panel">
+          <div class="hero-sheet">
+            <div class="sheet-top">
+              <div class="pixel-portrait-frame">
+                <canvas id="hero-sheet-canvas" width="128" height="128" aria-label="Retrato Pixel Art do Herói"></canvas>
+                <span id="sheet-level-tag" class="pixel-lv-tag">NV 1</span>
+              </div>
+              <div class="sheet-identity">
+                <div class="sheet-kicker" id="sheet-class-title">CAVALEIRO DAS CINZAS</div>
+                <div class="sheet-name-row">
+                  <input id="sheet-hero-name" class="sheet-name-input" type="text" maxlength="16" value="Kael" aria-label="Nome do Herói" />
+                </div>
+                <div class="sheet-power-line">
+                  <span>PODER</span>
+                  <strong id="sheet-power-val">111</strong>
+                </div>
+                <div id="sheet-theme-picker" class="theme-picker" aria-label="Estilo da Armadura"></div>
+              </div>
+            </div>
+
+            <div class="sheet-section-title">◆ ATRIBUTOS DE COMBATE</div>
+            <div id="sheet-attrs" class="sheet-attrs-grid"></div>
+
+            <div class="sheet-section-title">◆ EQUIPAMENTO ATUAL</div>
+            <div id="sheet-gear" class="sheet-gear-grid"></div>
+
+            <div class="sheet-section-title">◆ CRÔNICAS DO HERÓI</div>
+            <div id="sheet-career" class="sheet-career-grid"></div>
+            <button id="btn-reset-save" class="btn-danger" type="button" style="margin-top:4px">↻ Recomeçar do Zero</button>
+          </div>
+        </section>
+
+        <!-- TAB: BONFIRE / PERMANENT UPGRADES -->
+        <section id="tab-bonfire" class="camp-panel">
+          <div class="panel-header">
+            <h2>🔥 Fogueira das Brasas</h2>
+            <p>Fortaleça seu herói permanentemente com ouro.</p>
+          </div>
+          <div id="bonfire-list" class="upgrade-list"></div>
+        </section>
+
+        <!-- TAB: FORGE / CHESTS & INVENTORY -->
+        <section id="tab-forge" class="camp-panel">
+          <div class="panel-header">
+            <h2>⚒ Forja &amp; Arsenal</h2>
+            <p>Forje novas armas, compare atributos e recicle sobras.</p>
+          </div>
+
+          <div class="chest-grid">
+            <button id="btn-chest-gold" class="chest-card gold-chest" type="button">
+              <div class="chest-icon">🧰</div>
+              <div class="chest-name">Baú da Forja</div>
+              <div class="chest-odds">Comum → Lendário</div>
+              <div class="chest-cost"><span class="ico-gold">●</span> <span id="cost-chest-gold">80</span></div>
+            </button>
+            <button id="btn-chest-mystic" class="chest-card mystic-chest" type="button">
+              <div class="chest-icon">✨</div>
+              <div class="chest-name">Baú Místico</div>
+              <div class="chest-odds">Raro+ Garantido!</div>
+              <div class="chest-cost"><span class="ico-crystal">◆</span> <span id="cost-chest-mystic">25</span></div>
+            </button>
+          </div>
+
+          <div class="inv-toolbar">
+            <div class="inv-filter-group">
+              <button class="filter-pill active" data-filter="weapon" type="button">Armas</button>
+              <button class="filter-pill" data-filter="subweapon" type="button">Sub-Armas</button>
+            </div>
+            <button id="btn-recycle-dupes" class="btn-ghost-sm" type="button">♻ Reciclar Fracos</button>
+          </div>
+
+          <div id="inventory-list" class="inventory-list"></div>
+        </section>
+      </main>
+
+      <nav class="camp-nav" aria-label="Navegação do acampamento">
+        <button class="nav-btn active" data-tab="play" type="button">
+          <span class="nav-ico">⚔</span>
+          <span>Aventura</span>
+        </button>
+        <button class="nav-btn" data-tab="hero" type="button">
+          <span class="nav-ico">🛡️</span>
+          <span>Herói</span>
+        </button>
+        <button class="nav-btn" data-tab="bonfire" type="button">
+          <span class="nav-ico">🔥</span>
+          <span>Fogueira</span>
+        </button>
+        <button class="nav-btn" data-tab="forge" type="button">
+          <span class="nav-ico">⚒</span>
+          <span>Forja</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- LEVEL UP 1-OF-3 MODAL -->
+    <div id="levelup-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card levelup-card">
+        <div class="modal-kicker">LEVEL UP!</div>
+        <h2 class="modal-title">Escolha sua Bênção</h2>
+        <div id="levelup-choices" class="buff-choices"></div>
+      </div>
+    </div>
+
+    <!-- CHEST REVEAL & COMPARE MODAL -->
+    <div id="chest-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card chest-reveal-card" id="chest-reveal-content"></div>
+    </div>
+
+    <!-- PAUSE MODAL -->
+    <div id="pause-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card compact-card">
+        <div class="modal-kicker">PAUSADO</div>
+        <h2 class="modal-title">Descanso na Cripta</h2>
+        <div id="pause-stats" class="mini-stats"></div>
+        <div class="modal-actions-col">
+          <button id="btn-resume" class="btn-primary-cta" type="button">▶ Continuar</button>
+          <button id="btn-restart-run" class="btn-secondary" type="button">↻ Reiniciar Capítulo</button>
+          <button id="btn-quit-camp" class="btn-danger" type="button">🔥 Voltar ao Acampamento</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RUN RESULT MODAL (VICTORY / DEFEAT) -->
+    <div id="result-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card result-card">
+        <div id="result-kicker" class="modal-kicker">VITÓRIA!</div>
+        <h2 id="result-title" class="modal-title">Masmorra Purificada</h2>
+        <p id="result-sub" class="result-sub"></p>
+        <div id="result-stats" class="result-grid"></div>
+        <div class="modal-actions-col">
+          <button id="btn-result-again" class="btn-primary-cta" type="button">⚔ Jogar Novamente</button>
+          <button id="btn-result-camp" class="btn-secondary" type="button">🔥 Ir para o Acampamento</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
