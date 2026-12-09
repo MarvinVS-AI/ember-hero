@@ -77,6 +77,13 @@ function boot() {
       engine.setPaused(false);
     },
     onRestartRun() {
+      // Fix: restarting from the pause menu used to throw away the gold collected so far
+      // (quitting to camp kept it). Keep it in both cases.
+      if (engine.mode === 'run' && engine.state && !engine.state.ended && engine.state.goldEarned > 0) {
+        save.gold += engine.state.goldEarned;
+        saveGame(save);
+        ui.showToast(`+${engine.state.goldEarned} Ouro salvo no acampamento!`);
+      }
       ui.showHud();
       engine.startRun(save.selectedChapter);
     },
@@ -121,13 +128,27 @@ function boot() {
       ui.showToast('Progresso reiniciado! Boa sorte na masmorra.');
     },
     onPauseRequest() {
-      if (engine.mode !== 'run' || !engine.state || engine.state.ended) return;
+      if (engine.mode !== 'run' || !engine.state || engine.state.ended || engine.awaitingBuff) return;
       engine.setPaused(true);
       ui.showPause(engine.state);
     }
   });
 
   engine.startLoop();
+
+  // Phone call / app switch / screen lock: open the pause menu instead of throwing
+  // the player back into the fight with no warning when they return.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && engine.mode === 'run' && engine.state && !engine.state.ended && !engine.paused) {
+      engine.setPaused(true);
+      ui.showPause(engine.state);
+    }
+  });
+
+  // Test hook for automated QA (only with ?debug in the URL)
+  if (location.search.includes('debug')) {
+    window.__ember = { engine, ui, getSave: () => save };
+  }
 
   // Register basic PWA Service Worker
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

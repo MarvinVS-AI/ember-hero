@@ -25,6 +25,7 @@ export class GameEngine {
 
     this.mode = 'camp'; // 'camp' | 'run'
     this.paused = false;
+    this.awaitingBuff = false;
     this.save = null;
     this.state = null;
 
@@ -156,6 +157,7 @@ export class GameEngine {
     this.joystick.dy = 0;
     this.activeTouchId = null;
     this.paused = false;
+    this.awaitingBuff = false;
     this.mode = 'run';
     audio.setMusicTrack('battle');
 
@@ -166,13 +168,15 @@ export class GameEngine {
   stopToCamp() {
     this.mode = 'camp';
     this.paused = false;
+    this.awaitingBuff = false;
     this.joystick.active = false;
     this.activeTouchId = null;
     audio.setMusicTrack('camp');
   }
 
   setPaused(flag) {
-    this.paused = flag;
+    // Never unpause behind an open level-up card choice
+    this.paused = flag || this.awaitingBuff;
   }
 
   triggerDash() {
@@ -202,14 +206,30 @@ export class GameEngine {
     this._spawnParticles(hero.x, hero.y, '#ffb347', 10, 120);
   }
 
+  _tryLevelUp() {
+    const s = this.state;
+    if (!s || s.ended || this.awaitingBuff || s.xp < s.xpToNext) return false;
+    s.xp -= s.xpToNext;
+    s.level += 1;
+    s.xpToNext = Math.round(65 * Math.pow(1.3, s.level - 1));
+    audio.playLevelUp();
+    this.paused = true;
+    this.awaitingBuff = true;
+    this._syncHud(true);
+    this.cb.onLevelUp(s.level, this.rollBuffChoices());
+    return true;
+  }
+
   applyBuff(buff) {
     if (!this.state) return;
     const { runMods, hero } = this.state;
     runMods.buffStacks[buff.id] = (runMods.buffStacks[buff.id] || 0) + 1;
     buff.apply(runMods, hero);
+    this.awaitingBuff = false;
     this.paused = false;
     this._spawnParticles(hero.x, hero.y, '#fde047', 16, 150);
     this._syncHud(true);
+    this._tryLevelUp(); // carried-over XP may already be enough for the next level
   }
 
   _rollBuffRarity(level) {
@@ -1282,15 +1302,12 @@ export class GameEngine {
         if (p.kind === 'xp') {
           audio.playGem();
           s.xp += Math.round(p.value * runMods.xpMult);
-          if (s.xp >= s.xpToNext && !s.ended) {
-            s.xp -= s.xpToNext;
-            s.level += 1;
-            s.xpToNext = Math.round(65 * Math.pow(1.3, s.level - 1));
-            audio.playLevelUp();
-            this.paused = true;
-            this._syncHud(true);
-            this.cb.onLevelUp(s.level, this.rollBuffChoices());
-          }
+          s.pickups.splice(i, 1);
+          // Fix: two gems in the same frame used to fire two level-ups at once, and the
+          // second card set replaced the first (one buff silently lost). Now we stop here
+          // and any extra XP triggers the next level-up right after the pick.
+          if (this._tryLevelUp()) return;
+          continue;
         } else if (p.kind === 'gold') {
           audio.playGold();
           s.goldEarned += p.value;

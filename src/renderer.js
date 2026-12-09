@@ -1,6 +1,6 @@
 import { RARITIES } from './data.js';
 import { drawPixelHero, HERO_THEMES } from './pixelHero.js';
-import { getSprite, getFlashSprite } from './sprites.js';
+import { getSprite, getFlashSprite, getCrispSprite } from './sprites.js';
 
 function hash2(x, y) {
   let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -14,6 +14,12 @@ export class GameRenderer {
     this.width = 390;
     this.height = 844;
     this.dpr = 1;
+    // Render at the phone's real pixel density (up to 3x) so nothing gets
+    // stretched by the browser. If the device can't keep up, drop to 2x.
+    this.maxDpr = 3;
+    this._slowFrames = 0;
+    this._frameCount = 0;
+    this._lastFrameAt = 0;
     this.campEmbers = Array.from({ length: 26 }, (_, i) => ({
       x: (Math.random() - 0.5) * 140,
       y: Math.random() * 140,
@@ -29,7 +35,7 @@ export class GameRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.width = Math.max(240, rect.width || window.innerWidth);
     this.height = Math.max(320, rect.height || window.innerHeight);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -188,7 +194,25 @@ export class GameRenderer {
     ctx.fillRect(0, 0, w, h);
   }
 
+  _watchPerformance() {
+    const now = performance.now();
+    const dt = now - this._lastFrameAt;
+    this._lastFrameAt = now;
+    if (this.dpr <= 2 || dt > 250) return; // already low-res, or tab was hidden
+    this._frameCount++;
+    if (dt > 24) this._slowFrames++;
+    if (this._frameCount >= 120) {
+      if (this._slowFrames > 70) {
+        this.maxDpr = 2;
+        this.resize();
+      }
+      this._frameCount = 0;
+      this._slowFrames = 0;
+    }
+  }
+
   renderRun(state) {
+    this._watchPerformance();
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
@@ -223,11 +247,7 @@ export class GameRenderer {
       ctx.save();
       ctx.globalAlpha = ghost.alpha * 0.42;
       if (heroFlash) {
-        const gh = 56;
-        const gw = (heroFlash.width / heroFlash.height) * gh;
-        ctx.translate(ghost.x, ghost.y - 6);
-        if (Math.cos(hero.facing) < -0.15) ctx.scale(-1, 1);
-        ctx.drawImage(heroFlash, -gw / 2, -gh / 2, gw, gh);
+        this._blitCrisp(ctx, 'hero', 56, ghost.x, ghost.y - 6, { flash: true, flip: Math.cos(hero.facing) < -0.15 });
       } else {
         ctx.fillStyle = '#ffb347';
         ctx.beginPath();
@@ -540,33 +560,19 @@ export class GameRenderer {
       const targetW = (sprite.width / sprite.height) * targetH;
       const theme = HERO_THEMES[h.themeId] || HERO_THEMES.ember;
 
-      ctx.save();
-      ctx.translate(h.x, h.y);
-
       // Ground shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
       ctx.beginPath();
-      ctx.ellipse(0, 15, targetW * 0.34, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(h.x, h.y + 15, targetW * 0.34, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Procedural walk bounce / idle breathing / dash lean
-      const bob = h.moving ? Math.abs(Math.sin(time * 14)) * 4.5 : Math.sin(time * 3.4) * 1.2;
-      const tilt = h.dashing ? 0.16 : h.moving ? Math.sin(time * 14) * 0.075 : 0;
-      const sx = h.moving ? 1 + Math.cos(time * 14) * 0.04 : 1 - Math.sin(time * 3.4) * 0.018;
-      const sy = h.moving ? 1 - Math.cos(time * 14) * 0.04 : 1 + Math.sin(time * 3.4) * 0.025;
-
-      ctx.translate(0, -bob - 6);
-      if (facingLeft) ctx.scale(-1, 1);
-      ctx.rotate(tilt);
-      ctx.scale(sx, sy);
-
-      if (h.hitFlash <= 0 && theme.filter && theme.filter !== 'none') {
-        ctx.filter = theme.filter;
-      }
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(sprite, -targetW / 2, -targetH / 2, targetW, targetH);
-      ctx.filter = 'none';
-      ctx.restore();
+      // Walk hop / idle breathing (vertical only, so the pixels stay on the grid)
+      const bob = h.dashing ? 2 : h.moving ? Math.abs(Math.sin(time * 14)) * 4.5 : Math.sin(time * 3.4) * 1.2;
+      this._blitCrisp(ctx, 'hero', targetH, h.x, h.y - bob - 6, {
+        flash: h.hitFlash > 0,
+        filter: theme.filter,
+        flip: facingLeft
+      });
       return;
     }
 
@@ -580,6 +586,30 @@ export class GameRenderer {
       hitFlash: h.hitFlash > 0,
       dashing: !!h.dashing
     });
+  }
+
+  /**
+   * Draws a pre-scaled sprite pixel-perfect: 1 sprite pixel = 1 screen pixel,
+   * snapped to the device pixel grid (no resampling at draw time = no blur).
+   * (x, y) is the sprite centre in the current world transform.
+   */
+  _blitCrisp(ctx, key, cssH, x, y, opts = {}) {
+    const img = getCrispSprite(key, cssH * this.dpr, opts);
+    if (!img) return false;
+    const t = ctx.getTransform();
+    const left = Math.round(t.a * x + t.e - img.width / 2);
+    const top = Math.round(t.d * y + t.f - img.height / 2);
+    ctx.save();
+    if (opts.alpha != null) ctx.globalAlpha *= opts.alpha;
+    if (opts.flip) {
+      ctx.setTransform(-1, 0, 0, 1, left + img.width, 0);
+      ctx.drawImage(img, 0, top);
+    } else {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(img, left, top);
+    }
+    ctx.restore();
+    return true;
   }
 
   _drawHeroHpBar(ctx, hero) {
@@ -625,25 +655,15 @@ export class GameRenderer {
         ctx.stroke();
       }
 
-      // Procedural animation per monster archetype
+      // Per-archetype bob (vertical only: keeps the pixel art crisp)
       const freq = e.role === 'fast' ? 15 : e.isBoss ? 6 : 10;
       const bob = e.role === 'fast'
         ? Math.sin(time * freq + e.phase) * 5.5 - 8
         : Math.abs(Math.sin(time * freq + e.phase)) * (e.isBoss ? 4 : 3);
-      const tilt = e.role === 'fast'
-        ? Math.sin(time * 9 + e.phase) * 0.08
-        : Math.sin(time * freq + e.phase) * 0.055;
-      const sx = e.role === 'fast' ? 1 + Math.sin(time * 18 + e.phase) * 0.08 : 1;
-      const sy = e.isBoss ? 1 + Math.sin(time * 4) * 0.03 : 1;
-
-      const faceLeft = heroX < e.x;
-      ctx.save();
-      ctx.translate(0, -bob - targetH * 0.14);
-      if (faceLeft) ctx.scale(-1, 1);
-      ctx.rotate(tilt);
-      ctx.scale(sx, sy);
-      ctx.drawImage(sprite, -targetW / 2, -targetH / 2, targetW, targetH);
-      ctx.restore();
+      this._blitCrisp(ctx, spriteKey, targetH, 0, -bob - targetH * 0.14, {
+        flash,
+        flip: heroX < e.x
+      });
 
       // Mini HP bar for damaged non-boss enemies
       if (!e.isBoss && e.hp < e.maxHp) {
@@ -690,8 +710,12 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(time * 9 + b.angle);
-      ctx.shadowColor = b.color;
-      ctx.shadowBlur = 12;
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.moveTo(0, -13);
@@ -782,8 +806,13 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(Math.atan2(p.vy, p.vx));
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 12;
+      // Cheap glow (shadowBlur on every projectile is very slow on phones)
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
 
       if (p.fromEnemy) {
         ctx.fillStyle = p.color;

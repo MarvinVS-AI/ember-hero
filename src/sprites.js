@@ -57,3 +57,116 @@ export function getSprite(key) {
 export function getFlashSprite(key) {
   return flashCache[key] || null;
 }
+
+// ---------------------------------------------------------------------------
+// Crisp sprite cache.
+// Drawing a 190px sprite at ~58px every frame (plus rotate/squash and a live
+// ctx.filter) makes the browser resample it with its cheap filter, which looks
+// blurry and costs GPU time. Instead each sprite is resized ONCE, with
+// high-quality step-down sampling, to the exact device-pixel size it will be
+// drawn at, and tinted once per theme. The renderer then blits it 1:1.
+// ---------------------------------------------------------------------------
+const scaledCache = new Map();
+
+function stepDown(src, targetW, targetH) {
+  let cur = src;
+  let w = src.naturalWidth || src.width;
+  let h = src.naturalHeight || src.height;
+  // Halve repeatedly while the image is > 2x the target (avoids aliasing on browsers
+  // whose 'high' quality is still a single bilinear pass, e.g. Safari).
+  while (w / 2 >= targetW && h / 2 >= targetH) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w / 2));
+    c.height = Math.max(1, Math.round(h / 2));
+    const cx = c.getContext('2d');
+    cx.imageSmoothingEnabled = true;
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(cur, 0, 0, c.width, c.height);
+    cur = c; w = c.width; h = c.height;
+  }
+  const out = document.createElement('canvas');
+  out.width = targetW;
+  out.height = targetH;
+  const ox = out.getContext('2d');
+  ox.imageSmoothingEnabled = true;
+  ox.imageSmoothingQuality = 'high';
+  ox.drawImage(cur, 0, 0, targetW, targetH);
+  return out;
+}
+
+// Same math as the CSS filters hue-rotate()/saturate()/brightness(), applied to pixels.
+// Works on every browser (ctx.filter is missing on older iOS Safari, where the
+// hero colour themes silently did nothing).
+function colorMatrix({ hue = 0, sat = 1, bright = 1 }) {
+  const a = (hue * Math.PI) / 180;
+  const c = Math.cos(a), s = Math.sin(a);
+  const H = [
+    0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+    0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283,
+    0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072
+  ];
+  const S = [
+    0.213 + 0.787 * sat, 0.715 - 0.715 * sat, 0.072 - 0.072 * sat,
+    0.213 - 0.213 * sat, 0.715 + 0.285 * sat, 0.072 - 0.072 * sat,
+    0.213 - 0.213 * sat, 0.715 - 0.715 * sat, 0.072 + 0.928 * sat
+  ];
+  const m = new Array(9);
+  for (let r = 0; r < 3; r++) {
+    for (let k = 0; k < 3; k++) {
+      m[r * 3 + k] = (S[r * 3] * H[k] + S[r * 3 + 1] * H[3 + k] + S[r * 3 + 2] * H[6 + k]) * bright;
+    }
+  }
+  return m;
+}
+
+export function parseCssFilter(filter) {
+  if (!filter || filter === 'none') return null;
+  const hue = /hue-rotate\(([-\d.]+)deg\)/.exec(filter);
+  const sat = /saturate\(([-\d.]+)\)/.exec(filter);
+  const bri = /brightness\(([-\d.]+)\)/.exec(filter);
+  return {
+    hue: hue ? parseFloat(hue[1]) : 0,
+    sat: sat ? parseFloat(sat[1]) : 1,
+    bright: bri ? parseFloat(bri[1]) : 1
+  };
+}
+
+function tint(canvas, params) {
+  const m = colorMatrix(params);
+  const cx = canvas.getContext('2d');
+  const img = cx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    d[i] = m[0] * r + m[1] * g + m[2] * b;
+    d[i + 1] = m[3] * r + m[4] * g + m[5] * b;
+    d[i + 2] = m[6] * r + m[7] * g + m[8] * b;
+  }
+  cx.putImageData(img, 0, 0);
+}
+
+/**
+ * Returns a canvas of the sprite pre-scaled to `deviceH` device pixels tall
+ * (white silhouette if flash, colour-shifted if `filter` is a CSS filter string).
+ */
+export function getCrispSprite(key, deviceH, { flash = false, filter = null } = {}) {
+  const src = flash ? flashCache[key] : loaded[key];
+  if (!src) return null;
+  const dh = Math.max(1, Math.round(deviceH));
+  const id = `${key}|${dh}|${flash ? 1 : 0}|${flash ? '' : filter || ''}`;
+  let c = scaledCache.get(id);
+  if (c) return c;
+  const sw = src.naturalWidth || src.width;
+  const sh = src.naturalHeight || src.height;
+  const dw = Math.max(1, Math.round((sw / sh) * dh));
+  c = stepDown(src, dw, dh);
+  const params = flash ? null : parseCssFilter(filter);
+  if (params) tint(c, params);
+  scaledCache.set(id, c);
+  return c;
+}
+
+export function clearCrispCache() {
+  scaledCache.clear();
+}

@@ -1,4 +1,4 @@
-import { getSprite } from './sprites.js';
+import { getSprite, getCrispSprite } from './sprites.js';
 
 // Procedural Pixel Art Hero Sprite Renderer & Portrait Renderer
 
@@ -338,10 +338,21 @@ export function drawPixelHero(ctx, x, y, scale, opts = {}) {
 
 export function renderHeroSheetPortrait(canvas, time, opts) {
   if (!canvas) return;
+  // Match the canvas backing store to its real on-screen size so the browser
+  // doesn't stretch a 128px image (that was blurry/blocky on phones).
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width > 0) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const target = Math.round(rect.width * dpr);
+    if (canvas.width !== target) {
+      canvas.width = target;
+      canvas.height = Math.round(rect.height * dpr) || target;
+    }
+  }
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
-  ctx.imageSmoothingEnabled = false;
+  const u = w / 128; // 1 "design pixel" of the old 128px canvas
 
   const theme = HERO_THEMES[opts.themeId] || HERO_THEMES.ember;
   const portrait = getSprite('hero_portrait');
@@ -350,24 +361,28 @@ export function renderHeroSheetPortrait(canvas, time, opts) {
     ctx.save();
     ctx.fillStyle = '#0e0a14';
     ctx.fillRect(0, 0, w, h);
-    if (theme.filter && theme.filter !== 'none') {
-      ctx.filter = theme.filter;
+    // Breathing = tiny whole-pixel bob (a zoom wobble made the pixels shimmer)
+    const bob = Math.round(Math.sin(time * 2.2) * u);
+    if (h <= portrait.naturalHeight) {
+      const img = getCrispSprite('hero_portrait', h, { filter: theme.filter });
+      ctx.drawImage(img, Math.round((w - img.width) / 2), bob);
+    } else {
+      // Upscaling pixel art: keep hard pixel edges
+      const tinted = getCrispSprite('hero_portrait', portrait.naturalHeight, { filter: theme.filter });
+      ctx.imageSmoothingEnabled = false;
+      const dw = Math.round((tinted.width / tinted.height) * h);
+      ctx.drawImage(tinted, Math.round((w - dw) / 2), bob, dw, h);
     }
-    // Subtle alive breathing zoom on portrait
-    const zoom = 1.03 + Math.sin(time * 2.2) * 0.015;
-    const dw = w * zoom;
-    const dh = h * zoom;
-    ctx.drawImage(portrait, (w - dw) / 2, (h - dh) / 2, dw, dh);
-    ctx.filter = 'none';
 
     // Subtle rising pixel embers over portrait
+    const px = Math.max(2, Math.round(2 * u));
     for (let i = 0; i < 6; i++) {
       const p = ((time * (16 + i * 4) + i * 29) % 100) / 100;
-      const ex = Math.round((w * 0.14 + (i * 21) % (w * 0.74)) / 2) * 2;
-      const ey = Math.round((h - 8 - p * (h - 14)) / 2) * 2;
+      const ex = Math.round((w * 0.14 + (i * 21 * u) % (w * 0.74)) / px) * px;
+      const ey = Math.round((h - 8 * u - p * (h - 14 * u)) / px) * px;
       ctx.fillStyle = i % 2 === 0 ? theme.trim : theme.visorGlow;
       ctx.globalAlpha = (1 - p) * 0.75;
-      ctx.fillRect(ex, ey, 2, 2);
+      ctx.fillRect(ex, ey, px, px);
     }
     ctx.restore();
     return;
@@ -376,7 +391,7 @@ export function renderHeroSheetPortrait(canvas, time, opts) {
   // Fallback procedural pixel portrait while image loads
   ctx.fillStyle = '#140f1c';
   ctx.fillRect(0, 0, w, h);
-  drawPixelHero(ctx, w * 0.46, h * 0.54, 5, {
+  drawPixelHero(ctx, w * 0.46, h * 0.54, 5 * u, {
     ...opts,
     time,
     moving: false
