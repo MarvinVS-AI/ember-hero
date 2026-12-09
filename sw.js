@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ember-hero-v10';
+const CACHE_NAME = 'ember-hero-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -20,6 +20,8 @@ const ASSETS = [
   './assets/sprites/hero_daggers.webp',
   './assets/sprites/hero_crossbow.webp',
   './assets/sprites/hero_staff.webp',
+  './assets/sprites/hero_body_greatsword.webp',
+  './assets/sprites/weapon_greatsword.webp',
   './assets/sprites/proj_bolt.webp',
   './assets/sprites/proj_dagger.webp',
   './assets/sprites/proj_arcane_orb.webp',

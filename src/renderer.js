@@ -11,6 +11,40 @@ const PROJ_SPRITES = {
   fireball: { key: 'proj_fire_orb', h: 2.6, head: 1, pulse: true }
 };
 
+// Weapon swing pose from the attack timers (visual only).
+// Wind-up (blade raised back) just before the hit, fast strike at the hit,
+// then an eased return to rest. Angles in radians, positive = blade swings
+// forward/down in the hero's facing direction.
+const SWING_UP = -2.0;   // raised behind the head
+const SWING_DOWN = 0.9;  // follow-through
+const easeOut = (t) => 1 - (1 - t) * (1 - t);
+const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+function swingPose(h) {
+  const t = h.swingT == null ? 9 : h.swingT;
+  // After the hit: strike then recover
+  let angle = 0;
+  let lunge = 0;
+  const STRIKE = 0.07, RECOVER = 0.26;
+  if (t < STRIKE) {
+    angle = SWING_UP + (SWING_DOWN - SWING_UP) * easeOut(t / STRIKE);
+    lunge = 3 * (t / STRIKE);
+  } else if (t < STRIKE + RECOVER) {
+    const u = (t - STRIKE) / RECOVER;
+    angle = SWING_DOWN * (1 - easeInOut(u));
+    lunge = 3 * (1 - u);
+  }
+  // Before the next hit: wind up (only while an attack is actually coming)
+  const interval = h.attackInterval || 1;
+  const windup = Math.min(0.16, interval * 0.35);
+  const left = h.attackTimer;
+  if (left > 0 && left < windup && t > STRIKE) {
+    const u = easeOut(1 - left / windup);
+    angle = angle + (SWING_UP - angle) * u;
+    lunge = lunge * (1 - u) - 1.5 * u;
+  }
+  return { angle, lunge };
+}
+
 function hash2(x, y) {
   let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -285,6 +319,9 @@ export class GameRenderer {
       invuln: hero.invulnTimer,
       hitFlash: hero.hitFlash,
       dashing: hero.dashTimer > 0,
+      swingT: hero.swingT,
+      attackTimer: hero.attackTimer,
+      attackInterval: hero.attackInterval,
       spriteHeight: 58
     }, time);
     this._drawHeroHpBar(ctx, hero);
@@ -579,6 +616,17 @@ export class GameRenderer {
 
       // Walk hop / idle breathing (vertical only, so the pixels stay on the grid)
       const bob = h.dashing ? 2 : h.moving ? Math.abs(Math.sin(time * 14)) * 4.5 : Math.sin(time * 3.4) * 1.2;
+
+      // Split body + swinging weapon (greatsword)
+      if (variant.body && getSprite(variant.body) && getSprite(variant.weapon.key)) {
+        const swing = swingPose(h);
+        const lunge = swing.lunge * (facingLeft ? -1 : 1);
+        const opts = { flash: h.hitFlash > 0, filter: theme.filter, flip: facingLeft };
+        this._blitCrisp(ctx, variant.body, targetH, h.x + lunge, h.y - bob - 6, opts);
+        this._drawHeldWeapon(ctx, variant.weapon, targetH, h.x + lunge, h.y - bob - 6, swing.angle, opts);
+        return;
+      }
+
       this._blitCrisp(ctx, variant.key, targetH * variant.heightRatio, h.x, h.y - bob - 6, {
         flash: h.hitFlash > 0,
         filter: theme.filter,
@@ -597,6 +645,30 @@ export class GameRenderer {
       hitFlash: h.hitFlash > 0,
       dashing: !!h.dashing
     });
+  }
+
+  /**
+   * Draws a hand-held weapon sprite rotated by `angle` around the hand pivot.
+   * (x, y) = centre of the 192x189 hero sprite, cssH = its drawn height.
+   */
+  _drawHeldWeapon(ctx, wp, cssH, x, y, angle, opts) {
+    const k = cssH / 189; // css px per sprite px
+    const dir = opts.flip ? -1 : 1;
+    if (Math.abs(angle) < 0.004) {
+      // At rest: pixel-exact blit, lined up with the body like the original sprite
+      const cx = x + (wp.x0 + wp.w / 2 - 96) * k * dir;
+      const cy = y + (wp.y0 + wp.h / 2 - 94.5) * k;
+      this._blitCrisp(ctx, wp.key, wp.h * k, cx, cy, opts);
+      return;
+    }
+    const img = getCrispSprite(wp.key, wp.h * k * this.dpr, opts);
+    if (!img) return;
+    ctx.save();
+    ctx.translate(x + (wp.x0 + wp.px - 96) * k * dir, y + (wp.y0 + wp.py - 94.5) * k);
+    ctx.scale(dir, 1);
+    ctx.rotate(angle);
+    ctx.drawImage(img, -wp.px * k, -wp.py * k, wp.w * k, wp.h * k);
+    ctx.restore();
   }
 
   /**

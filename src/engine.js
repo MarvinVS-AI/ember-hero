@@ -103,6 +103,9 @@ export class GameEngine {
         hitFlash: 0,
         hurtScreenAlpha: 0,
         attackTimer: 0.2,
+        // Visual only (weapon swing animation)
+        swingT: 9,
+        attackInterval: 1,
         dashCooldownTimer: 0,
         dashTimer: 0,
         dashDirX: 1,
@@ -429,10 +432,13 @@ export class GameEngine {
 
     // 3. Auto-Attack Main Weapon
     hero.attackTimer -= dt;
+    hero.swingT += dt;
     if (nearest && hero.attackTimer <= 0 && hero.dashTimer <= 0) {
       this._fireMainWeapon(nearest);
       const rate = stats.weaponTemplate.attackRate * runMods.attackSpeedMult;
       hero.attackTimer = 1 / Math.max(0.4, rate);
+      hero.swingT = 0;
+      hero.attackInterval = hero.attackTimer;
     }
 
     // 4. Automatic Sub-Weapon
