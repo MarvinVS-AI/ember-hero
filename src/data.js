@@ -430,7 +430,7 @@ export const ENEMY_TYPES = {
     id: 'brute',
     name: 'Cavaleiro Bruto',
     role: 'tank',
-    hp: 260,
+    hp: 204,
     speed: 55,
     damage: 28,
     radius: 21,
