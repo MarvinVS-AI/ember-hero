@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ember-hero-v12';
+const CACHE_NAME = 'ember-hero-v13';
 const ASSETS = [
   './',
   './index.html',
