@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ember-hero-v15';
+const CACHE_NAME = 'ember-hero-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,10 @@ const ASSETS = [
   './assets/sprites/enemy_bat.webp',
   './assets/sprites/enemy_brute.webp',
   './assets/sprites/enemy_cultist.webp',
+  './assets/sprites/enemy_exploder.webp',
+  './assets/sprites/enemy_summoner.webp',
+  './assets/sprites/enemy_imp.webp',
+  './assets/sprites/enemy_golem.webp',
   './assets/sprites/boss_bone_warden.webp',
   './assets/sprites/boss_crimson_reaver.webp',
   './assets/sprites/boss_ember_overlord.webp',
@@ -29,6 +33,14 @@ const ASSETS = [
   './assets/sprites/proj_fire_orb.webp',
   './assets/sprites/proj_orbit_blade.webp',
   './assets/sprites/icon_greatsword.webp',
+  './assets/sprites/icon_iron_helm.webp',
+  './assets/sprites/icon_hunter_hood.webp',
+  './assets/sprites/icon_plate_chest.webp',
+  './assets/sprites/icon_ember_robe.webp',
+  './assets/sprites/icon_iron_greaves.webp',
+  './assets/sprites/icon_leather_pants.webp',
+  './assets/sprites/icon_iron_boots.webp',
+  './assets/sprites/icon_swift_boots.webp',
   './assets/sprites/icon_daggers.webp',
   './assets/sprites/icon_crossbow.webp',
   './assets/sprites/icon_staff.webp',

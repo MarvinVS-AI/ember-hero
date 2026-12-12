@@ -132,10 +132,6 @@
         <section id="tab-hero" class="camp-panel">
           <div class="hero-sheet">
             <div class="sheet-top">
-              <div class="pixel-portrait-frame">
-                <canvas id="hero-sheet-canvas" width="128" height="128" aria-label="Retrato Pixel Art do Herói"></canvas>
-                <span id="sheet-level-tag" class="pixel-lv-tag">NV 1</span>
-              </div>
               <div class="sheet-identity">
                 <div class="sheet-kicker" id="sheet-class-title">CAVALEIRO DAS CINZAS</div>
                 <div class="sheet-name-row">
@@ -149,11 +145,20 @@
               </div>
             </div>
 
+            <div class="sheet-section-title">◆ EQUIPAMENTO <span class="sheet-section-hint">toque num slot para trocar</span><button id="btn-equip-best" class="btn-mini equip equip-best-btn" type="button">⚡ Equipar melhor</button></div>
+            <div class="paperdoll">
+              <div id="doll-left" class="doll-col"></div>
+              <div class="pixel-portrait-frame doll-portrait">
+                <canvas id="hero-sheet-canvas" width="128" height="128" aria-label="Retrato Pixel Art do Herói"></canvas>
+                <span id="sheet-level-tag" class="pixel-lv-tag">NV 1</span>
+              </div>
+              <div id="doll-right" class="doll-col"></div>
+            </div>
+
+            <div id="sheet-sets" class="sheet-sets"></div>
+
             <div class="sheet-section-title">◆ ATRIBUTOS DE COMBATE</div>
             <div id="sheet-attrs" class="sheet-attrs-grid"></div>
-
-            <div class="sheet-section-title">◆ EQUIPAMENTO ATUAL</div>
-            <div id="sheet-gear" class="sheet-gear-grid"></div>
 
             <div class="sheet-section-title">◆ CRÔNICAS DO HERÓI</div>
             <div id="sheet-career" class="sheet-career-grid"></div>
@@ -173,31 +178,46 @@
         <!-- TAB: FORGE / CHESTS & INVENTORY -->
         <section id="tab-forge" class="camp-panel">
           <div class="panel-header">
-            <h2>⚒ Forja &amp; Arsenal</h2>
-            <p>Forje novas armas, compare atributos e recicle sobras.</p>
+            <h2>🎒 Arsenal</h2>
+            <p>Abra baús (◆ cristais = baú místico, raridade melhor), melhore o nível das armas e equipe o seu herói.</p>
           </div>
 
           <div class="chest-grid">
-            <button id="btn-chest-gold" class="chest-card gold-chest" type="button">
-              <div class="chest-icon">🧰</div>
-              <div class="chest-name">Baú da Forja</div>
-              <div class="chest-odds">Comum → Lendário</div>
-              <div class="chest-cost"><span class="ico-gold">●</span> <span id="cost-chest-gold">80</span></div>
-            </button>
-            <button id="btn-chest-mystic" class="chest-card mystic-chest" type="button">
-              <div class="chest-icon">✨</div>
-              <div class="chest-name">Baú Místico</div>
-              <div class="chest-odds">Raro+ Garantido!</div>
-              <div class="chest-cost"><span class="ico-crystal">◆</span> <span id="cost-chest-mystic">25</span></div>
-            </button>
+            <div class="chest-card weapons-chest">
+              <div class="chest-icon">⚔️</div>
+              <div class="chest-name">Baú de Armas</div>
+              <div class="chest-odds">Arma 65% • Subarma 35%</div>
+              <div class="chest-buy">
+                <button class="chest-btn gold" data-chest="weapons" data-cur="gold" type="button"><span class="ico-gold">●</span> <span data-cost="weapons-gold">100</span></button>
+                <button class="chest-btn mystic" data-chest="weapons" data-cur="mystic" type="button" title="Místico: raridade melhor"><span class="ico-crystal">◆</span> <span data-cost="weapons-mystic">30</span></button>
+              </div>
+            </div>
+            <div class="chest-card armor-chest">
+              <div class="chest-icon">🛡️</div>
+              <div class="chest-name">Baú de Armaduras</div>
+              <div class="chest-odds">Capacete • Peitoral • Calça • Bota (25% cada)</div>
+              <div class="chest-buy">
+                <button class="chest-btn gold" data-chest="armor" data-cur="gold" type="button"><span class="ico-gold">●</span> <span data-cost="armor-gold">80</span></button>
+                <button class="chest-btn mystic" data-chest="armor" data-cur="mystic" type="button" title="Místico: raridade melhor"><span class="ico-crystal">◆</span> <span data-cost="armor-mystic">25</span></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="forge-box">
+            <div class="forge-box-text">
+              <div class="forge-box-title">⚒ Forja</div>
+              <div id="forge-box-sub" class="forge-box-sub">Funda 3 itens da mesma raridade em 1 da raridade seguinte.</div>
+            </div>
+            <button id="btn-auto-forge" class="forge-auto-btn" type="button">⚒ Forja Automática</button>
           </div>
 
           <div class="inv-toolbar">
             <div class="inv-filter-group">
               <button class="filter-pill active" data-filter="weapon" type="button">Armas</button>
               <button class="filter-pill" data-filter="subweapon" type="button">Sub-Armas</button>
+              <button class="filter-pill" data-filter="armor" type="button">Armaduras</button>
             </div>
-            <button id="btn-recycle-dupes" class="btn-ghost-sm" type="button">♻ Reciclar Fracos</button>
+            <button id="btn-recycle-dupes" class="btn-ghost-sm" type="button">♻ Reciclar Inferiores</button>
           </div>
 
           <div id="inventory-list" class="inventory-list"></div>
@@ -218,8 +238,8 @@
           <span>Fogueira</span>
         </button>
         <button class="nav-btn" data-tab="forge" type="button">
-          <span class="nav-ico">⚒</span>
-          <span>Forja</span>
+          <span class="nav-ico">🎒</span>
+          <span>Arsenal</span>
         </button>
       </nav>
     </div>

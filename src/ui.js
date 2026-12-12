@@ -4,7 +4,8 @@ import {
   BONFIRE_UPGRADES,
   CHEST_COSTS,
   CHAPTERS,
-  RUN_BUFFS
+  RUN_BUFFS,
+  ARMOR_SLOTS
 } from './data.js';
 import {
   computeItemStats,
@@ -17,9 +18,24 @@ import {
   upgradeBonfire,
   rollChest,
   equipItem,
+  equipBest,
   recycleItem,
   recycleWeakItems,
-  saveGame
+  autoMergeAll,
+  saveGame,
+  getMaxLevel,
+  getItemLevelCost,
+  upgradeItemLevel,
+  getNextRarity,
+  getMergeCost,
+  findMergePartners,
+  mergeItems,
+  isEquipped,
+  isArmorSlot,
+  getEquippedInSlot,
+  unequipSlot,
+  getSetProgress,
+  ARMOR_KEYS
 } from './storage.js';
 import { audio } from './audio.js';
 import { HERO_THEMES, renderHeroSheetPortrait } from './pixelHero.js';
@@ -32,6 +48,55 @@ function weaponIcon(tpl, cls = '') {
 }
 
 const DASH_CIRC = 175.93;
+
+function levelTag(item) {
+  return `<span class="lvl-tag">Nv ${item.level || 1}</span>`;
+}
+
+function slotName(slot) {
+  if (slot === 'weapon') return 'Arma Principal';
+  if (slot === 'subweapon') return 'Sub-Arma';
+  return ARMOR_SLOTS.find((a) => a.key === slot)?.name || slot;
+}
+
+const ARMOR_STAT_DEFS = [
+  { k: 'hp', ico: '❤', label: 'Vida', fmt: (v) => `+${v}` },
+  { k: 'armor', ico: '🛡', label: 'Defesa (menos dano)', fmt: (v) => `${v}%` },
+  { k: 'speed', ico: '🥾', label: 'Velocidade', fmt: (v) => `+${v}%` },
+  { k: 'crit', ico: '💥', label: 'Crítico', fmt: (v) => `+${v}%` },
+  { k: 'atk', ico: '⚔', label: 'Ataque', fmt: (v) => `+${v}` }
+];
+
+/** One-line stats of an item (weapons: damage/DPS, armor: its bonuses). */
+function itemStatLine(st, short = false) {
+  if (st.armorItem) {
+    return ARMOR_STAT_DEFS.filter((d) => st[d.k]).map((d) => `${d.ico} ${d.fmt(st[d.k])}`).join(' • ');
+  }
+  return short
+    ? `ATQ ${st.damage} • DPS ${st.dps}`
+    : `Dano <strong>${st.damage}</strong> • DPS <strong>${st.dps}</strong>`;
+}
+
+/** Compare rows for armor: current -> other (with colored delta). */
+function armorCompareRows(st, other, arrow = false) {
+  return ARMOR_STAT_DEFS.filter((d) => st[d.k] || (other && other[d.k])).map((d) => {
+    const v = st[d.k] || 0;
+    if (!other) return `<div class="compare-row"><span>${d.ico} ${d.label}</span><strong>${d.fmt(v)}</strong></div>`;
+    const o = other[d.k] || 0;
+    if (arrow) {
+      return `<div class="compare-row"><span>${d.ico} ${d.label}</span><strong>${d.fmt(v)}${o !== v ? ` → <span class="stat-up">${d.fmt(o)}</span>` : ''}</strong></div>`;
+    }
+    const diff = Math.round((v - o) * 10) / 10;
+    const dTxt = diff > 0 ? `<span class="stat-up">+${diff}</span>` : diff < 0 ? `<span class="stat-down">${diff}</span>` : `<span style="color:#9ca3af">0</span>`;
+    return `<div class="compare-row"><span>${d.ico} ${d.label}</span><strong>${d.fmt(v)} (${dTxt})</strong></div>`;
+  }).join('');
+}
+
+
+function formatClock(sec) {
+  const t = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
 
 export class UIController {
   constructor(save, actions) {
@@ -71,6 +136,8 @@ export class UIController {
       btnCampMusic: document.getElementById('btn-camp-music'),
       btnCampMute: document.getElementById('btn-camp-mute'),
       campEquippedSummary: document.getElementById('camp-equipped-summary'),
+      btnEquipBest: document.getElementById('btn-equip-best'),
+      sheetSets: document.getElementById('sheet-sets'),
 
       btnChapPrev: document.getElementById('btn-chap-prev'),
       btnChapNext: document.getElementById('btn-chap-next'),
@@ -88,14 +155,15 @@ export class UIController {
       sheetPowerVal: document.getElementById('sheet-power-val'),
       sheetThemePicker: document.getElementById('sheet-theme-picker'),
       sheetAttrs: document.getElementById('sheet-attrs'),
-      sheetGear: document.getElementById('sheet-gear'),
+      dollLeft: document.getElementById('doll-left'),
+      dollRight: document.getElementById('doll-right'),
       sheetCareer: document.getElementById('sheet-career'),
       btnResetSave: document.getElementById('btn-reset-save'),
-      btnChestGold: document.getElementById('btn-chest-gold'),
-      btnChestMystic: document.getElementById('btn-chest-mystic'),
-      costChestGold: document.getElementById('cost-chest-gold'),
-      costChestMystic: document.getElementById('cost-chest-mystic'),
+      chestBtns: Array.from(document.querySelectorAll('[data-chest]')),
+      chestCosts: Array.from(document.querySelectorAll('[data-cost]')),
       btnRecycleDupes: document.getElementById('btn-recycle-dupes'),
+      btnAutoForge: document.getElementById('btn-auto-forge'),
+      forgeBoxSub: document.getElementById('forge-box-sub'),
       inventoryList: document.getElementById('inventory-list'),
 
       levelupModal: document.getElementById('levelup-modal'),
@@ -172,8 +240,9 @@ export class UIController {
     });
 
     // Chests & recycle
-    this.$.btnChestGold.addEventListener('click', () => this._handleChestOpen('gold'));
-    this.$.btnChestMystic.addEventListener('click', () => this._handleChestOpen('mystic'));
+    this.$.chestBtns.forEach((btn) =>
+      btn.addEventListener('click', () => this._handleChestOpen(btn.dataset.chest, btn.dataset.cur))
+    );
     this.$.btnRecycleDupes.addEventListener('click', () => {
       const res = recycleWeakItems(this.save);
       if (res.count === 0) {
@@ -183,6 +252,22 @@ export class UIController {
       audio.playGold();
       this.showToast(`Reciclados ${res.count} itens: +${res.gold} Ouro, +${res.crystals} Cristais!`);
       this.renderCamp();
+    });
+
+    this.$.btnAutoForge.addEventListener('click', () => {
+      const res = autoMergeAll(this.save);
+      if (res.count === 0) {
+        audio.playClick();
+        this.showToast(res.blockedByGold
+          ? 'Ouro insuficiente para forjar.'
+          : 'Nada para forjar: junte 3 itens da mesma raridade.');
+        return;
+      }
+      audio.playGold();
+      const best = [...res.items].sort((a, b) => RARITY_ORDER.indexOf(b.rarity) - RARITY_ORDER.indexOf(a.rarity))[0];
+      this.showToast(`Forjados ${res.count} itens (-${res.spent} Ouro)${res.blockedByGold ? ' • faltou ouro para o resto' : ''}`);
+      this.renderCamp();
+      this.showChestReveal(best);
     });
 
     // HUD buttons
@@ -331,10 +416,14 @@ export class UIController {
     this.$.campGold.textContent = this.save.gold;
     this.$.campCrystals.textContent = this.save.crystals;
     this.$.campPower.textContent = `Poder: ${computePowerScore(this.save)}`;
-    this.$.costChestGold.textContent = CHEST_COSTS.gold;
-    this.$.costChestMystic.textContent = CHEST_COSTS.mystic;
-    this.$.btnChestGold.disabled = this.save.gold < CHEST_COSTS.gold;
-    this.$.btnChestMystic.disabled = this.save.crystals < CHEST_COSTS.mystic;
+    this.$.chestCosts.forEach((el) => {
+      const [kind, cur] = el.dataset.cost.split('-');
+      el.textContent = CHEST_COSTS[kind][cur];
+    });
+    this.$.chestBtns.forEach((btn) => {
+      const cost = CHEST_COSTS[btn.dataset.chest][btn.dataset.cur];
+      btn.disabled = btn.dataset.cur === 'gold' ? this.save.gold < cost : this.save.crystals < cost;
+    });
 
     this.renderEquippedSummary();
     this.renderChapterCard();
@@ -398,35 +487,69 @@ export class UIController {
       )
       .join('');
 
-    // Equipped Gear Cards (click opens Forge)
-    const renderGear = (item, label, filter) => {
+    // Paperdoll: armor slots on the left (head to feet), weapons on the right
+    const renderSlot = (slot, side) => {
+      const item = getEquippedInSlot(this.save, slot);
+      const def = ARMOR_SLOTS.find((x) => x.key === slot);
+      if (!item) {
+        return `
+          <button class="doll-slot empty ${side}" data-slot="${slot}" type="button">
+            <div class="doll-slot-ico">${def ? def.icon : '➕'}</div>
+            <div class="doll-slot-text">
+              <span class="doll-slot-label">${slotName(slot)}</span>
+              <span class="doll-slot-name" style="color:#8a7f78">Vazio</span>
+            </div>
+          </button>`;
+      }
       const tpl = getItemTemplate(item);
       const rar = RARITIES[item.rarity] || RARITIES.common;
       const st = computeItemStats(item);
       return `
-        <button class="sheet-gear-card" data-goto-forge="${filter}" type="button"
-          style="border-color:${rar.color}88;box-shadow:inset 0 0 18px ${rar.glow}">
-          <div class="sheet-gear-top">
-            <span style="color:#b0a39a">${label}</span>
-            <span style="color:${rar.color}">${rar.name}</span>
+        <button class="doll-slot ${side}" data-slot="${slot}" type="button"
+          style="border-color:${rar.color}aa;box-shadow:inset 0 0 14px ${rar.glow}">
+          <div class="doll-slot-ico">${weaponIcon(tpl, 'wico-sm')}</div>
+          <div class="doll-slot-text">
+            <span class="doll-slot-label">${slotName(slot)} • Nv ${item.level || 1}</span>
+            <span class="doll-slot-name" style="color:${rar.color}">${tpl.name}</span>
+            <span class="doll-slot-sub">${itemStatLine(st, true)}</span>
           </div>
-          <div class="sheet-gear-name">${weaponIcon(tpl, 'wico-sm')} ${tpl.name}</div>
-          <div class="sheet-gear-sub">Dano ${st.damage} • DPS ${st.dps}</div>
-        </button>
-      `;
+        </button>`;
     };
-    this.$.sheetGear.innerHTML =
-      renderGear(hs.weaponItem, 'Arma Principal', 'weapon') +
-      renderGear(hs.subItem, 'Sub-Arma', 'subweapon');
+    this.$.dollLeft.innerHTML = ARMOR_KEYS.map((k) => renderSlot(k, 'left')).join('');
+    this.$.dollRight.innerHTML = renderSlot('weapon', 'right') + renderSlot('subweapon', 'right');
+    [this.$.dollLeft, this.$.dollRight].forEach((col) =>
+      col.querySelectorAll('[data-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.playClick();
+          this.showSlotPicker(btn.dataset.slot);
+        });
+      })
+    );
 
-    this.$.sheetGear.querySelectorAll('[data-goto-forge]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+    // Sets de armadura: progresso e bônus
+    this.$.sheetSets.innerHTML = getSetProgress(hs.armorItems)
+      .map(
+        ({ set, count, total, complete }) => `
+      <div class="set-row ${complete ? 'active' : ''}" style="--set-color:${set.color}">
+        <div class="set-head">
+          <span class="set-name">${set.name}</span>
+          <span class="set-count">${count}/${total}${complete ? ' ✔ ATIVO' : ''}</span>
+        </div>
+        <div class="set-desc">Set completo: ${set.desc}</div>
+      </div>`
+      )
+      .join('');
+
+    if (this.$.btnEquipBest && !this.$.btnEquipBest.dataset.bound) {
+      this.$.btnEquipBest.dataset.bound = '1';
+      this.$.btnEquipBest.addEventListener('click', () => {
         audio.playClick();
-        this.invFilter = btn.dataset.gotoForge;
-        document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.filter === this.invFilter));
-        this.switchTab('forge');
+        const n = equipBest(this.save);
+        this.showToast(n ? `Equipado o melhor (${n} ${n === 1 ? 'troca' : 'trocas'})!` : 'Já está com o melhor equipado.');
+        this.renderHeroSheet();
+        this.renderInventory?.();
       });
-    });
+    }
 
     // Career Chronicles
     const c = this.save.career || {};
@@ -460,7 +583,7 @@ export class UIController {
           <div class="equip-chip-ico">${weaponIcon(tpl)}</div>
           <div style="min-width:0">
             <div class="equip-chip-label">${label} • <span style="color:${rar.color}">${rar.name}</span></div>
-            <div class="equip-chip-name">${tpl.name} <span style="color:#fbbf24;font-size:11px">(${stats.damage} ATQ)</span></div>
+            <div class="equip-chip-name">${tpl.name} ${levelTag(item)} <span style="color:#fbbf24;font-size:11px">(${stats.damage} ATQ)</span></div>
           </div>
         </div>
       `;
@@ -481,6 +604,8 @@ export class UIController {
     this.$.btnChapNext.disabled = chap.id >= CHAPTERS.length;
 
     const tags = [
+      `<span class="meta-tag">🗺 ${chap.mapLabel || 'Arena'}</span>`,
+      `<span class="meta-tag">⏳ Sobreviva ${formatClock(chap.surviveTime || 180)}</span>`,
       `<span class="meta-tag">👑 Chefe: ${chap.boss.name}</span>`,
       `<span class="meta-tag">⚔ Rec: ${chap.recommendedPower}${power >= chap.recommendedPower ? ' ✓' : ''}</span>`,
       `<span class="meta-tag">● +${chap.clearBonusGold} Ouro</span>`
@@ -543,15 +668,32 @@ export class UIController {
   }
 
   renderInventory() {
-    const equippedUid = this.invFilter === 'weapon' ? this.save.equippedWeaponUid : this.save.equippedSubWeaponUid;
-    const equippedItem = this.save.inventory.find((i) => i.uid === equippedUid);
-    const eqStats = equippedItem ? computeItemStats(equippedItem) : null;
+    // Forge box: how many fusions are possible right now
+    let ready = 0;
+    for (const slot of ['weapon', 'subweapon', ...ARMOR_KEYS]) {
+      for (const r of RARITY_ORDER.slice(0, -1)) {
+        const n = this.save.inventory.filter((i) => i.slot === slot && i.rarity === r).length;
+        ready += Math.floor(n / 3);
+      }
+    }
+    this.$.forgeBoxSub.textContent = ready > 0
+      ? `${ready} fusão${ready > 1 ? 'ões' : ''} pronta${ready > 1 ? 's' : ''}! 3 itens da mesma raridade viram 1 da seguinte.`
+      : 'Funda 3 itens da mesma raridade em 1 da raridade seguinte.';
+    this.$.btnAutoForge.classList.toggle('ready', ready > 0);
+    const armorView = this.invFilter === 'armor';
+    const eqStatsFor = {};
+    for (const slot of ['weapon', 'subweapon', ...ARMOR_KEYS]) {
+      const eqItem = getEquippedInSlot(this.save, slot);
+      eqStatsFor[slot] = eqItem ? computeItemStats(eqItem) : null;
+    }
+    const slotOrder = (i) => ARMOR_KEYS.indexOf(i.slot);
 
     const items = this.save.inventory
-      .filter((i) => i.slot === this.invFilter)
+      .filter((i) => (armorView ? isArmorSlot(i.slot) : i.slot === this.invFilter) && getItemTemplate(i))
       .sort((a, b) => {
-        if (a.uid === equippedUid) return -1;
-        if (b.uid === equippedUid) return 1;
+        if (armorView && slotOrder(a) !== slotOrder(b)) return slotOrder(a) - slotOrder(b);
+        const eqDiff = isEquipped(this.save, b.uid) - isEquipped(this.save, a.uid);
+        if (eqDiff !== 0) return eqDiff;
         const rDiff = RARITY_ORDER.indexOf(b.rarity) - RARITY_ORDER.indexOf(a.rarity);
         if (rDiff !== 0) return rDiff;
         return computeItemStats(b).power - computeItemStats(a).power;
@@ -561,36 +703,53 @@ export class UIController {
       const tpl = getItemTemplate(item);
       const rar = RARITIES[item.rarity] || RARITIES.common;
       const st = computeItemStats(item);
-      const isEq = item.uid === equippedUid;
+      const isEq = isEquipped(this.save, item.uid);
+      const eqStats = eqStatsFor[item.slot];
       let deltaHtml = '';
-      if (!isEq && eqStats) {
+      if (!isEq && st.armorItem) {
+        const diff = st.power - (eqStats ? eqStats.power : 0);
+        if (diff > 0) deltaHtml = ` <span class="stat-up">(+${diff} poder)</span>`;
+        else if (diff < 0) deltaHtml = ` <span class="stat-down">(${diff} poder)</span>`;
+      } else if (!isEq && eqStats) {
         const diff = st.dps - eqStats.dps;
         if (diff > 0) deltaHtml = ` <span class="stat-up">(+${diff} DPS)</span>`;
         else if (diff < 0) deltaHtml = ` <span class="stat-down">(${diff} DPS)</span>`;
       }
 
+      const canMerge = !!findMergePartners(this.save, item.uid);
       return `
-        <div class="inv-item ${isEq ? 'equipped' : ''}" style="border-left-color:${rar.color}">
+        <div class="inv-item ${isEq ? 'equipped' : ''}" data-detail="${item.uid}" style="border-left-color:${rar.color}">
           <div class="inv-ico" style="box-shadow:inset 0 0 12px ${rar.glow}">${weaponIcon(tpl)}</div>
           <div class="inv-info">
             <div class="inv-title-row">
               <span class="inv-name">${tpl.name}</span>
+              ${levelTag(item)}
               <span class="rarity-tag" style="color:${rar.color};border:1px solid ${rar.color}55">${rar.name}</span>
+              ${armorView ? `<span class="rarity-tag" style="color:#b0a39a;border:1px solid #b0a39a55">${slotName(item.slot)}</span>` : ''}
             </div>
             <div class="inv-stats">
-              Dano <strong>${st.damage}</strong> • DPS <strong>${st.dps}</strong>${deltaHtml}
+              ${itemStatLine(st)}${deltaHtml}
             </div>
+            ${canMerge ? `<div class="inv-merge-hint">⚒ Pode fundir em ${RARITIES[getNextRarity(item.rarity)].name}</div>` : ''}
           </div>
           <div class="inv-actions">
             ${isEq
               ? `<span class="btn-mini equipped-badge">Equipado</span>`
-              : `<button class="btn-mini equip" data-equip="${item.uid}" type="button">Equipar</button>
-                 <button class="btn-mini recycle" data-recycle="${item.uid}" type="button" title="Reciclar (+${rar.recycleGold} Ouro, +${rar.recycleCrystals} Cristais)">♻</button>`
+              : `<button class="btn-mini equip" data-equip="${item.uid}" type="button">Equipar</button>`
             }
+            <button class="btn-mini forge" data-detail-btn="${item.uid}" type="button" title="Melhorar / Fundir">⚒</button>
           </div>
         </div>
       `;
     }).join('');
+
+    this.$.inventoryList.querySelectorAll('[data-detail]').forEach((row) => {
+      row.addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-equip]')) return;
+        audio.playClick();
+        this.showItemDetail(row.dataset.detail);
+      });
+    });
 
     this.$.inventoryList.querySelectorAll('[data-equip]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -601,23 +760,231 @@ export class UIController {
       });
     });
 
-    this.$.inventoryList.querySelectorAll('[data-recycle]').forEach((btn) => {
+  }
+
+  /** Tapping a paperdoll slot: list every item for that slot to equip. */
+  showSlotPicker(slot) {
+    const eq = getEquippedInSlot(this.save, slot);
+    const eqPower = eq ? computeItemStats(eq).power : 0;
+    const items = this.save.inventory
+      .filter((i) => i.slot === slot && getItemTemplate(i))
+      .sort((a, b) =>
+        (isEquipped(this.save, b.uid) - isEquipped(this.save, a.uid)) ||
+        (computeItemStats(b).power - computeItemStats(a).power)
+      );
+    const def = ARMOR_SLOTS.find((x) => x.key === slot);
+    const icon = def ? def.icon : slot === 'weapon' ? '⚔️' : '🌀';
+
+    const rows = items.map((item) => {
+      const tpl = getItemTemplate(item);
+      const rar = RARITIES[item.rarity] || RARITIES.common;
+      const st = computeItemStats(item);
+      const isEq = isEquipped(this.save, item.uid);
+      let delta = '';
+      if (!isEq) {
+        const d = st.power - eqPower;
+        if (d > 0) delta = ` <span class="stat-up">(+${d} poder)</span>`;
+        else if (d < 0) delta = ` <span class="stat-down">(${d} poder)</span>`;
+      }
+      return `
+        <div class="slot-pick-row ${isEq ? 'equipped' : ''}" style="border-left-color:${rar.color}">
+          <div class="inv-ico" style="box-shadow:inset 0 0 12px ${rar.glow}">${weaponIcon(tpl)}</div>
+          <div class="inv-info">
+            <div class="inv-title-row">
+              <span class="inv-name">${tpl.name}</span>
+              ${levelTag(item)}
+              <span class="rarity-tag" style="color:${rar.color};border:1px solid ${rar.color}55">${rar.name}</span>
+            </div>
+            <div class="inv-stats">${itemStatLine(st)}${delta}</div>
+          </div>
+          <div class="inv-actions">
+            ${isEq
+              ? `<span class="btn-mini equipped-badge">Equipado</span>`
+              : `<button class="btn-mini equip" data-pick-equip="${item.uid}" type="button">Equipar</button>`}
+            <button class="btn-mini forge" data-pick-detail="${item.uid}" type="button" title="Melhorar / Fundir">⚒</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    this.$.chestRevealContent.innerHTML = `
+      <div class="modal-kicker">SLOT DE EQUIPAMENTO</div>
+      <h2 class="modal-title" style="margin-bottom:2px">${icon} ${slotName(slot)}</h2>
+      <div class="slot-pick-list">
+        ${rows || `<div class="slot-pick-empty">Você ainda não tem nenhum item deste tipo.<br>Abra baús no Arsenal para conseguir!</div>`}
+      </div>
+      <div class="modal-actions-row">
+        ${isArmorSlot(slot) && eq ? `<button id="btn-pick-unequip" class="btn-secondary" type="button">Desequipar</button>` : ''}
+        <button id="btn-pick-arsenal" class="btn-secondary" type="button">🎒 Arsenal</button>
+        <button id="btn-pick-close" class="btn-secondary" type="button">Fechar</button>
+      </div>
+    `;
+    this.$.chestModal.classList.remove('hidden');
+
+    const close = () => {
+      this.$.chestModal.classList.add('hidden');
+      this.renderCamp();
+    };
+    document.getElementById('btn-pick-close').addEventListener('click', () => {
+      audio.playClick();
+      close();
+    });
+    document.getElementById('btn-pick-unequip')?.addEventListener('click', () => {
+      audio.playClick();
+      unequipSlot(this.save, slot);
+      this.showToast(`${slotName(slot)} removido`);
+      this.renderCamp();
+      this.showSlotPicker(slot);
+    });
+    document.getElementById('btn-pick-arsenal').addEventListener('click', () => {
+      audio.playClick();
+      this.$.chestModal.classList.add('hidden');
+      this.invFilter = isArmorSlot(slot) ? 'armor' : slot;
+      document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.filter === this.invFilter));
+      this.renderCamp();
+      this.switchTab('forge');
+    });
+    this.$.chestRevealContent.querySelectorAll('[data-pick-equip]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const res = recycleItem(this.save, btn.dataset.recycle);
-        if (res.ok) {
-          audio.playGold();
-          this.showToast(`Reciclado: +${res.gold} Ouro, +${res.crystals} Cristais`);
-          this.renderCamp();
-        }
+        audio.playClick();
+        equipItem(this.save, btn.dataset.pickEquip);
+        const it = this.save.inventory.find((i) => i.uid === btn.dataset.pickEquip);
+        this.showToast(`${getItemTemplate(it).name} equipado!`);
+        close();
+      });
+    });
+    this.$.chestRevealContent.querySelectorAll('[data-pick-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.playClick();
+        this.showItemDetail(btn.dataset.pickDetail);
       });
     });
   }
 
-  _handleChestOpen(type) {
+  /** Item card: level up, merge 3 -> 1, equip, recycle. Reuses the chest modal. */
+  showItemDetail(uid) {
+    const item = this.save.inventory.find((i) => i.uid === uid);
+    if (!item) {
+      this.$.chestModal.classList.add('hidden');
+      return;
+    }
+    const tpl = getItemTemplate(item);
+    const rar = RARITIES[item.rarity] || RARITIES.common;
+    const st = computeItemStats(item);
+    const lv = item.level || 1;
+    const maxLv = getMaxLevel(item);
+    const isMax = lv >= maxLv;
+    const lvCost = isMax ? 0 : getItemLevelCost(item);
+    const nextSt = isMax ? null : computeItemStats({ ...item, level: lv + 1 });
+    const isEq = isEquipped(this.save, item.uid);
+
+    const nextRar = getNextRarity(item.rarity);
+    const partners = nextRar ? findMergePartners(this.save, item.uid) : null;
+    const mergeCost = nextRar ? getMergeCost(item.rarity) : 0;
+    let mergeHtml = '';
+    if (nextRar) {
+      const nr = RARITIES[nextRar];
+      const preview = { ...item, rarity: nextRar };
+      preview.level = Math.min(getMaxLevel(preview), Math.max(lv, ...(partners || []).map((p) => p.level || 1)));
+      const pst = computeItemStats(preview);
+      const have = this.save.inventory.filter((i) => i.slot === item.slot && i.rarity === item.rarity).length;
+      const usedList = partners
+        ? partners.map((p) => `${getItemTemplate(p).name} Nv ${p.level || 1}`).join(' + ')
+        : `Você tem ${have}/3 itens ${rar.name.toLowerCase()}s deste tipo de slot`;
+      mergeHtml = `
+        <div class="merge-box" style="border-color:${nr.color}66">
+          <div class="merge-title">⚒ Fundir 3 → 1 <span style="color:${nr.color}">${nr.name}</span></div>
+          <div class="merge-sub">${partners ? `Consome: este + ${usedList}` : usedList}</div>
+          ${partners ? `<div class="merge-sub">Resultado: ${tpl.name} ${nr.name} Nv ${preview.level} • ${st.armorItem
+            ? `Poder <strong>${pst.power}</strong> <span class="stat-up">(+${pst.power - st.power})</span>`
+            : `Dano <strong>${pst.damage}</strong> <span class="stat-up">(+${pst.damage - st.damage})</span>`}</div>` : ''}
+          <button id="btn-item-merge" class="btn-secondary merge-btn" type="button" ${partners && this.save.gold >= mergeCost ? '' : 'disabled'}>
+            Fundir (● ${mergeCost})
+          </button>
+        </div>`;
+    }
+
+    this.$.chestRevealContent.innerHTML = `
+      <div class="modal-kicker" style="color:${rar.color}">${rar.name.toUpperCase()} • ${slotName(item.slot).toUpperCase()}${isEq ? ' • EQUIPADO' : ''}</div>
+      <div class="reveal-badge" style="border-color:${rar.color};box-shadow:0 0 30px ${rar.glow}">${weaponIcon(tpl)}</div>
+      <h2 class="modal-title" style="color:${rar.color};margin-bottom:4px">${tpl.name} <span class="lvl-tag big">Nv ${lv}/${maxLv}</span></h2>
+      <div class="compare-box">
+        ${st.armorItem ? armorCompareRows(st, nextSt, true) : `
+        <div class="compare-row"><span>Dano por Golpe</span><strong>${st.damage}${nextSt ? ` → <span class="stat-up">${nextSt.damage}</span>` : ''}</strong></div>
+        <div class="compare-row"><span>DPS Estimado</span><strong>${st.dps}${nextSt ? ` → <span class="stat-up">${nextSt.dps}</span>` : ''}</strong></div>
+        <div class="compare-row"><span>Bônus Crítico</span><strong>+${st.critPct}%</strong></div>`}
+      </div>
+      <div class="modal-actions-col">
+        <button id="btn-item-level" class="btn-primary-cta" type="button" ${!isMax && this.save.gold >= lvCost ? '' : 'disabled'}>
+          ${isMax ? `Nível máximo (${rar.name})` : `⬆ Melhorar para Nv ${lv + 1} (● ${lvCost})`}
+        </button>
+        ${mergeHtml}
+        <div class="modal-actions-row">
+          ${isEq ? '' : `<button id="btn-item-equip" class="btn-secondary" type="button">Equipar</button>`}
+          ${isEq && isArmorSlot(item.slot) ? `<button id="btn-item-unequip" class="btn-secondary" type="button">Desequipar</button>` : ''}
+          ${isEq ? '' : `<button id="btn-item-recycle" class="btn-secondary" type="button">♻ +${rar.recycleGold}● +${rar.recycleCrystals}◆</button>`}
+          <button id="btn-item-close" class="btn-secondary" type="button">Fechar</button>
+        </div>
+      </div>
+    `;
+    this.$.chestModal.classList.remove('hidden');
+
+    const close = () => {
+      this.$.chestModal.classList.add('hidden');
+      this.renderCamp();
+    };
+    document.getElementById('btn-item-close').addEventListener('click', () => {
+      audio.playClick();
+      close();
+    });
+    document.getElementById('btn-item-level').addEventListener('click', () => {
+      const res = upgradeItemLevel(this.save, item.uid);
+      if (!res.ok) {
+        this.showToast(res.reason === 'gold' ? 'Ouro insuficiente!' : 'Nível máximo!');
+        return;
+      }
+      audio.playLevelUp();
+      this.showToast(`${tpl.name} agora é Nv ${res.level}!`);
+      this.renderCamp();
+      this.showItemDetail(item.uid);
+    });
+    document.getElementById('btn-item-merge')?.addEventListener('click', () => {
+      const res = mergeItems(this.save, item.uid);
+      if (!res.ok) {
+        this.showToast(res.reason === 'gold' ? 'Ouro insuficiente!' : 'Faltam itens para fundir!');
+        return;
+      }
+      audio.playChest(res.item.rarity);
+      this.renderCamp();
+      this.showChestReveal(res.item);
+      this.showToast(`Fusão! ${tpl.name} ${RARITIES[res.item.rarity].name}${res.equipped ? ' (equipado)' : ''}`);
+    });
+    document.getElementById('btn-item-unequip')?.addEventListener('click', () => {
+      audio.playClick();
+      unequipSlot(this.save, item.slot);
+      this.showToast(`${tpl.name} removido`);
+      close();
+    });
+    document.getElementById('btn-item-equip')?.addEventListener('click', () => {
+      audio.playClick();
+      equipItem(this.save, item.uid);
+      this.showToast(`${tpl.name} equipado!`);
+      close();
+    });
+    document.getElementById('btn-item-recycle')?.addEventListener('click', () => {
+      const r = recycleItem(this.save, item.uid);
+      if (r.ok) {
+        audio.playGold();
+        this.showToast(`Reciclado: +${r.gold} Ouro, +${r.crystals} Cristais`);
+      }
+      close();
+    });
+  }
+
+  _handleChestOpen(kind, currency) {
     audio.unlock();
-    const res = rollChest(this.save, type);
+    const res = rollChest(this.save, kind, currency);
     if (!res.ok) {
-      this.showToast(type === 'gold' ? 'Ouro insuficiente!' : 'Cristais insuficientes!');
+      this.showToast(res.reason === 'gold' ? 'Ouro insuficiente!' : 'Cristais insuficientes!');
       return;
     }
     const item = res.item;
@@ -630,9 +997,9 @@ export class UIController {
     const tpl = getItemTemplate(item);
     const rar = RARITIES[item.rarity] || RARITIES.common;
     const st = computeItemStats(item);
-    const currentEq = item.slot === 'weapon' ? getEquippedWeapon(this.save) : getEquippedSubWeapon(this.save);
-    const curStats = computeItemStats(currentEq);
-    const curTpl = getItemTemplate(currentEq);
+    const currentEq = getEquippedInSlot(this.save, item.slot);
+    const curStats = currentEq && currentEq.uid !== item.uid ? computeItemStats(currentEq) : null;
+    const curTpl = curStats ? getItemTemplate(currentEq) : null;
 
     const fmtDelta = (val, base) => {
       const d = val - base;
@@ -642,15 +1009,16 @@ export class UIController {
     };
 
     this.$.chestRevealContent.innerHTML = `
-      <div class="modal-kicker" style="color:${rar.color}">${rar.name.toUpperCase()} • ${item.slot === 'weapon' ? 'ARMA PRINCIPAL' : 'SUB-ARMA'}</div>
+      <div class="modal-kicker" style="color:${rar.color}">${rar.name.toUpperCase()} • ${slotName(item.slot).toUpperCase()}</div>
       <div class="reveal-badge" style="border-color:${rar.color};box-shadow:0 0 30px ${rar.glow}">${weaponIcon(tpl)}</div>
-      <h2 class="modal-title" style="color:${rar.color};margin-bottom:4px">${tpl.name}</h2>
+      <h2 class="modal-title" style="color:${rar.color};margin-bottom:4px">${tpl.name} <span class="lvl-tag big">Nv ${item.level || 1}</span></h2>
       <p class="result-sub" style="margin-bottom:10px">${tpl.desc}</p>
       <div class="compare-box">
-        <div style="font-size:10px;text-transform:uppercase;color:#b0a39a;margin-bottom:2px">Comparação vs ${curTpl.name}</div>
-        <div class="compare-row"><span>Dano por Golpe</span><strong>${st.damage} (${fmtDelta(st.damage, curStats.damage)})</strong></div>
-        <div class="compare-row"><span>DPS Estimado</span><strong>${st.dps} (${fmtDelta(st.dps, curStats.dps)})</strong></div>
-        <div class="compare-row"><span>Bônus Crítico</span><strong>+${st.critPct}% (${fmtDelta(st.critPct, curStats.critPct)}%)</strong></div>
+        <div style="font-size:10px;text-transform:uppercase;color:#b0a39a;margin-bottom:2px">${curTpl ? `Comparação vs ${curTpl.name}` : st.armorItem ? 'Slot vazio: tudo é ganho!' : 'Atributos'}</div>
+        ${st.armorItem ? armorCompareRows(st, curStats || {}) : `
+        <div class="compare-row"><span>Dano por Golpe</span><strong>${st.damage} (${fmtDelta(st.damage, curStats ? curStats.damage : 0)})</strong></div>
+        <div class="compare-row"><span>DPS Estimado</span><strong>${st.dps} (${fmtDelta(st.dps, curStats ? curStats.dps : 0)})</strong></div>
+        <div class="compare-row"><span>Bônus Crítico</span><strong>+${st.critPct}% (${fmtDelta(st.critPct, curStats ? curStats.critPct : 0)}%)</strong></div>`}
       </div>
       <div class="modal-actions-col">
         <button id="btn-reveal-equip" class="btn-primary-cta" type="button">⚔ Equipar Agora</button>
@@ -786,7 +1154,9 @@ export class UIController {
     this.$.resultKicker.style.color = summary.victory ? '#4ade80' : '#f87171';
     this.$.resultTitle.textContent = summary.victory
       ? `${summary.chapter.name} Purificada!`
-      : `Caído na Onda ${summary.waveReached}/${summary.totalWaves}`;
+      : summary.bossReached
+        ? 'Caído diante do chefe'
+        : `Caído aos ${formatClock(summary.timeSurvived || 0)} de ${formatClock(summary.surviveTime || 0)}`;
     this.$.resultSub.textContent = unlockedNewChapter
       ? `Novo capítulo desbloqueado: Capítulo ${summary.chapter.id + 1}!`
       : 'Todo o ouro coletado foi guardado no acampamento.';

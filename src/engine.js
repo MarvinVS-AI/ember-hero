@@ -1,4 +1,4 @@
-import { CHAPTERS, ENEMY_TYPES, RUN_BUFFS, RARITIES } from './data.js';
+import { CHAPTERS, ENEMY_TYPES, RUN_BUFFS, RARITIES, ELITE } from './data.js';
 import { computeHeroStats } from './storage.js';
 import { audio } from './audio.js';
 
@@ -8,6 +8,11 @@ function clamp(v, min, max) {
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
+}
+
+function fmtClock(sec) {
+  const t = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
 
 function angleDiff(a, b) {
@@ -34,6 +39,8 @@ export class GameEngine {
     this.joystick = { active: false, originX: 0, originY: 0, currX: 0, currY: 0, dx: 0, dy: 0, maxDist: 48 };
 
     this._raf = null;
+    this._hitstop = 0;
+    this._hitstopCd = 0;
     this._lastTs = 0;
     this._campTime = 0;
 
@@ -58,7 +65,14 @@ export class GameEngine {
         if (this.cb.onCampTick) this.cb.onCampTick(this._campTime);
       } else if (this.mode === 'run' && this.state) {
         if (!this.paused) {
-          this._updateRun(dt);
+          // Hitstop: a few frames of near-freeze on heavy hits sell the impact.
+          let step = dt;
+          if (this._hitstop > 0) {
+            this._hitstop -= dt;
+            step = dt * 0.1;
+          }
+          this._hitstopCd = Math.max(0, this._hitstopCd - dt);
+          this._updateRun(step);
         }
         this.renderer.renderRun(this.state);
       }
@@ -71,29 +85,47 @@ export class GameEngine {
     const chapter = CHAPTERS.find((c) => c.id === chapterId) || CHAPTERS[0];
     const stats = computeHeroStats(this.save);
     const arenaSize = 1040;
-    const mid = arenaSize / 2;
-
-    // Wall torches placed evenly around perimeter
+    const map = chapter.map || 'arena';
     const torches = [];
-    for (let i = 1; i <= 5; i++) {
-      const pos = (arenaSize / 6) * i;
-      torches.push({ x: pos, y: 14, phase: i * 1.1 });
-      torches.push({ x: pos, y: arenaSize - 14, phase: i * 2.3 });
-      torches.push({ x: 14, y: pos, phase: i * 1.7 });
-      torches.push({ x: arenaSize - 14, y: pos, phase: i * 3.1 });
+    let world;
+    let startX;
+    let startY;
+    if (map === 'infinite') {
+      world = { minX: -Infinity, maxX: Infinity, minY: -Infinity, maxY: Infinity };
+      startX = 0;
+      startY = 0;
+    } else if (map === 'corridor') {
+      const cw = chapter.corridorWidth || 760;
+      world = { minX: 0, maxX: cw, minY: -Infinity, maxY: Infinity };
+      startX = cw / 2;
+      startY = 0;
+    } else {
+      world = { minX: 0, maxX: arenaSize, minY: 0, maxY: arenaSize };
+      startX = arenaSize / 2;
+      startY = arenaSize / 2;
+      // Wall torches placed evenly around perimeter
+      for (let i = 1; i <= 5; i++) {
+        const pos = (arenaSize / 6) * i;
+        torches.push({ x: pos, y: 14, phase: i * 1.1 });
+        torches.push({ x: pos, y: arenaSize - 14, phase: i * 2.3 });
+        torches.push({ x: 14, y: pos, phase: i * 1.7 });
+        torches.push({ x: arenaSize - 14, y: pos, phase: i * 3.1 });
+      }
     }
 
     this.state = {
       time: 0,
       arenaSize,
+      map,
+      world,
       chapter,
       stats,
       torches,
-      camera: { x: mid, y: mid },
+      camera: { x: startX, y: startY },
       shake: 0,
       hero: {
-        x: mid,
-        y: mid,
+        x: startX,
+        y: startY,
         radius: 15,
         facing: 0,
         walkPhase: 0,
@@ -125,6 +157,9 @@ export class GameEngine {
         magnetMult: 1,
         xpMult: 1,
         dashNovaLevel: 0,
+        damageReduction: stats.armorReduction || 0,
+        executeBonus: 0,
+        goldMult: 1,
         buffStacks: {}
       },
       level: 1,
@@ -133,8 +168,11 @@ export class GameEngine {
       goldEarned: 0,
       kills: 0,
       waveIndex: 0,
-      waveSpawned: 0,
-      waveTimer: 0.9,
+      surviveTime: chapter.surviveTime || 180,
+      surviveElapsed: 0,
+      spawnTimer: 0.9,
+      hordeTimer: 32,
+      crystalsEarned: 0,
       bossSpawned: false,
       boss: null,
       ended: false,
@@ -164,7 +202,8 @@ export class GameEngine {
     this.mode = 'run';
     audio.setMusicTrack('battle');
 
-    this.cb.onBanner(`CAPÍTULO ${chapter.id} — ONDA 1/${chapter.waves.length}`, false);
+    this._hitstop = 0;
+    this.cb.onBanner(`CAPÍTULO ${chapter.id} — SOBREVIVA ${fmtClock(chapter.surviveTime || 180)} E MATE O CHEFE`, false);
     this._syncHud(true);
   }
 
@@ -405,9 +444,7 @@ export class GameEngine {
       }
     }
 
-    const pad = hero.radius + 8;
-    hero.x = clamp(hero.x, pad, s.arenaSize - pad);
-    hero.y = clamp(hero.y, pad, s.arenaSize - pad);
+    this._clampWorld(hero, hero.radius + 8);
 
     // Smooth camera follow
     s.camera.x += (hero.x - s.camera.x) * Math.min(1, dt * 8.5);
@@ -716,53 +753,119 @@ export class GameEngine {
     }
   }
 
+  _clampWorld(o, margin) {
+    const w = this.state.world;
+    o.x = clamp(o.x, w.minX + margin, w.maxX - margin);
+    o.y = clamp(o.y, w.minY + margin, w.maxY - margin);
+  }
+
+  // Radius just outside the visible screen (open maps spawn there).
+  _offscreenRadius() {
+    const r = this.renderer || {};
+    const vw = r.width || 800;
+    const vh = r.height || 600;
+    return clamp(Math.hypot(vw, vh) / 2 + 50, 300, 720);
+  }
+
+  _maxAlive() {
+    const s = this.state;
+    if (s.bossSpawned) return 12;
+    return 16 + s.waveIndex * 6;
+  }
+
   _updateSpawner(dt) {
     const s = this.state;
     if (s.ended) return;
     const waves = s.chapter.waves;
 
-    if (s.waveIndex < waves.length) {
-      const wDef = waves[s.waveIndex];
-      if (s.waveSpawned < wDef.count) {
-        s.waveTimer -= dt;
-        if (s.waveTimer <= 0) {
-          s.waveTimer = wDef.interval;
-          const typeKey = wDef.pool[Math.floor(Math.random() * wDef.pool.length)];
-          this._spawnEnemy(typeKey);
-          s.waveSpawned += 1;
+    if (!s.bossSpawned) {
+      s.surviveElapsed += dt;
+      const progress = Math.min(1, s.surviveElapsed / s.surviveTime);
+      const phase = Math.min(waves.length - 1, Math.floor(progress * waves.length));
+      if (phase !== s.waveIndex) {
+        s.waveIndex = phase;
+        this.cb.onBanner(`A HORDA FICA MAIS FORTE — ${fmtClock(s.surviveTime - s.surviveElapsed)}`, false);
+      }
+      if (s.surviveElapsed >= s.surviveTime) {
+        this._spawnBoss();
+        return;
+      }
+
+      // Horde burst: a ring of enemies closing in from every side
+      s.hordeTimer -= dt;
+      if (s.hordeTimer <= 0) {
+        s.hordeTimer = Math.max(22, 40 - s.waveIndex * 4);
+        const pool = waves[s.waveIndex].pool;
+        const n = 7 + s.waveIndex * 2;
+        const r = s.map === 'arena' ? 300 : this._offscreenRadius();
+        const base = Math.random() * Math.PI * 2;
+        for (let i = 0; i < n; i++) {
+          const ang = base + (i / n) * Math.PI * 2;
+          this._spawnEnemy(i % 3 === 0 ? pool[Math.floor(Math.random() * pool.length)] : 'skeleton', {
+            x: s.hero.x + Math.cos(ang) * r,
+            y: s.hero.y + Math.sin(ang) * r
+          });
         }
-      } else if (s.enemies.length === 0) {
-        s.waveIndex += 1;
-        s.waveSpawned = 0;
-        s.waveTimer = 1.0;
-        if (s.waveIndex < waves.length) {
-          this.cb.onBanner(`ONDA ${s.waveIndex + 1}/${waves.length}`, false);
-        } else {
-          this._spawnBoss();
-        }
-        this._syncHud(true);
+        this.cb.onBanner('⚠ HORDA!', false);
+      }
+    }
+
+    const wDef = waves[s.waveIndex];
+    s.spawnTimer -= dt;
+    if (s.spawnTimer <= 0) {
+      s.spawnTimer = wDef.interval * (s.bossSpawned ? 2.8 : 1);
+      if (s.enemies.length < this._maxAlive()) {
+        const typeKey = wDef.pool[Math.floor(Math.random() * wDef.pool.length)];
+        this._spawnEnemy(typeKey);
       }
     }
   }
 
-  _spawnEnemy(typeKey) {
+  _pickSpawnPoint() {
     const s = this.state;
-    const tpl = ENEMY_TYPES[typeKey] || ENEMY_TYPES.skeleton;
-    const { hero, arenaSize, chapter } = s;
-
-    // Pick a point outside immediate vision ring but inside arena
-    let x = 0;
-    let y = 0;
+    const { hero, world } = s;
+    const open = s.map !== 'arena';
+    const pos = { x: 0, y: 0 };
     for (let attempt = 0; attempt < 10; attempt++) {
       const ang = Math.random() * Math.PI * 2;
-      const r = 240 + Math.random() * 140;
-      x = clamp(hero.x + Math.cos(ang) * r, 45, arenaSize - 45);
-      y = clamp(hero.y + Math.sin(ang) * r, 45, arenaSize - 45);
-      if (dist(x, y, hero.x, hero.y) > 165) break;
+      const r = open ? this._offscreenRadius() + Math.random() * 90 : 240 + Math.random() * 140;
+      pos.x = clamp(hero.x + Math.cos(ang) * r, world.minX + 45, world.maxX - 45);
+      pos.y = clamp(hero.y + Math.sin(ang) * r, world.minY + 45, world.maxY - 45);
+      if (dist(pos.x, pos.y, hero.x, hero.y) > (open ? 240 : 165)) break;
+    }
+    return pos;
+  }
+
+  _spawnEnemy(typeKey, opts = {}) {
+    const s = this.state;
+    const tpl = ENEMY_TYPES[typeKey] || ENEMY_TYPES.skeleton;
+    const { chapter } = s;
+
+    let x;
+    let y;
+    if (opts.x != null) {
+      const w = s.world;
+      x = clamp(opts.x, w.minX + 45, w.maxX - 45);
+      y = clamp(opts.y, w.minY + 45, w.maxY - 45);
+    } else {
+      ({ x, y } = this._pickSpawnPoint());
     }
 
-    const hp = Math.round(tpl.hp * chapter.hpScale * (1 + s.waveIndex * 0.18));
-    const dmg = Math.round(tpl.damage * chapter.dmgScale * (1 + s.waveIndex * 0.1));
+    const elite = !opts.minion && !s.bossSpawned
+      && Math.random() < ELITE.baseChance + s.waveIndex * ELITE.perPhase;
+    const minionMult = opts.minion ? 0.55 : 1;
+    let hp = Math.round(tpl.hp * chapter.hpScale * (1 + s.waveIndex * 0.18) * minionMult);
+    let dmg = Math.round(tpl.damage * chapter.dmgScale * (1 + s.waveIndex * 0.1));
+    let gold = Math.max(2, Math.round(tpl.gold * chapter.goldScale * minionMult));
+    let xp = Math.max(2, Math.round(tpl.xp * minionMult));
+    let radius = tpl.radius;
+    if (elite) {
+      hp = Math.round(hp * ELITE.hpMult);
+      dmg = Math.round(dmg * ELITE.dmgMult);
+      gold = Math.round(gold * ELITE.goldMult);
+      xp = Math.round(xp * ELITE.xpMult);
+      radius = Math.round(radius * ELITE.sizeMult);
+    }
     s.enemies.push({
       id: Math.random().toString(36).slice(2),
       isBoss: false,
@@ -775,13 +878,29 @@ export class GameEngine {
       vy: 0,
       kbX: 0,
       kbY: 0,
-      radius: tpl.radius,
+      radius,
       hp,
       maxHp: hp,
-      speed: tpl.speed,
+      speed: tpl.speed * (elite ? 0.92 : 1),
       damage: dmg,
-      xp: tpl.xp,
-      gold: Math.max(2, Math.round(tpl.gold * chapter.goldScale)),
+      xp,
+      gold,
+      elite,
+      minion: !!opts.minion,
+      spriteKey: `enemy_${tpl.sprite || typeKey}`,
+      filter: tpl.filter || null,
+      drawH: tpl.drawH || 0,
+      drawScale: elite ? ELITE.sizeMult : 1,
+      fuseRange: tpl.fuseRange || 0,
+      fuseTime: tpl.fuseTime || 0,
+      blastRadius: tpl.blastRadius || 0,
+      fuseTimer: -1,
+      summonTimer: (tpl.summonCd || 5) * (0.5 + Math.random() * 0.4),
+      summonCd: tpl.summonCd || 5,
+      spread: tpl.spread || 1,
+      orbColor: tpl.orbColor || '#fb7185',
+      splitInto: tpl.splitInto || null,
+      splitCount: tpl.splitCount || 0,
       color: tpl.color,
       accent: tpl.accent,
       preferDist: tpl.preferDist || 0,
@@ -799,11 +918,19 @@ export class GameEngine {
     if (s.bossSpawned) return;
     s.bossSpawned = true;
     const b = s.chapter.boss;
-    const { hero, arenaSize } = s;
+    const { hero, arenaSize, world } = s;
 
-    // Spawn boss across from player
-    const bx = clamp(hero.x > arenaSize / 2 ? hero.x - 210 : hero.x + 210, 90, arenaSize - 90);
-    const by = clamp(hero.y > arenaSize / 2 ? hero.y - 180 : hero.y + 180, 90, arenaSize - 90);
+    let bx;
+    let by;
+    if (s.map === 'arena') {
+      // Spawn boss across from player
+      bx = clamp(hero.x > arenaSize / 2 ? hero.x - 210 : hero.x + 210, 90, arenaSize - 90);
+      by = clamp(hero.y > arenaSize / 2 ? hero.y - 180 : hero.y + 180, 90, arenaSize - 90);
+    } else {
+      const a = s.map === 'corridor' ? (Math.random() < 0.5 ? -Math.PI / 2 : Math.PI / 2) : Math.random() * Math.PI * 2;
+      bx = clamp(hero.x + Math.cos(a) * 260, world.minX + 90, world.maxX - 90);
+      by = clamp(hero.y + Math.sin(a) * 260, world.minY + 90, world.maxY - 90);
+    }
 
     const boss = {
       id: 'boss_' + b.id,
@@ -848,7 +975,9 @@ export class GameEngine {
 
   _updateEnemies(dt) {
     const s = this.state;
-    const { hero, arenaSize } = s;
+    const { hero } = s;
+    const open = s.map !== 'arena';
+    const leash = open ? this._offscreenRadius() + 420 : Infinity;
 
     for (const e of s.enemies) {
       if (e.hp <= 0) continue;
@@ -861,9 +990,47 @@ export class GameEngine {
       const nx = dx / d;
       const ny = dy / d;
 
+      // Open maps: enemies left far behind come back around the hero
+      if (d > leash) {
+        if (e.isBoss) {
+          const a = Math.random() * Math.PI * 2;
+          e.x = hero.x + Math.cos(a) * 420;
+          e.y = hero.y + Math.sin(a) * 420;
+          this._clampWorld(e, e.radius + 8);
+        } else if (e.fuseTimer < 0) {
+          const p = this._pickSpawnPoint();
+          e.x = p.x;
+          e.y = p.y;
+        }
+        continue;
+      }
+
       if (e.isBoss) {
         this._updateBossAI(e, dt, nx, ny, d);
-      } else if (e.role === 'ranged') {
+      } else if (e.role === 'exploder') {
+        if (e.fuseTimer >= 0) {
+          // Lit fuse: stops in place, blinking, then blows up
+          e.fuseTimer -= dt;
+          e.vx = 0;
+          e.vy = 0;
+        } else {
+          e.vx = nx * e.speed;
+          e.vy = ny * e.speed;
+          if (d < e.fuseRange) {
+            e.fuseTimer = e.fuseTime;
+            s.telegraphs.push({
+              type: 'circle',
+              x: e.x,
+              y: e.y,
+              radius: e.blastRadius,
+              damage: Math.round(e.damage * 1.3),
+              source: e,
+              timer: e.fuseTime,
+              duration: e.fuseTime
+            });
+          }
+        }
+      } else if (e.role === 'ranged' || e.role === 'summoner') {
         if (d > e.preferDist + 24) {
           e.vx = nx * e.speed;
           e.vy = ny * e.speed;
@@ -875,21 +1042,44 @@ export class GameEngine {
           e.vx = -ny * e.speed * 0.45;
           e.vy = nx * e.speed * 0.45;
         }
+        if (e.role === 'summoner') {
+          e.summonTimer -= dt;
+          if (e.summonTimer <= 0 && d < 460) {
+            e.summonTimer = e.summonCd;
+            if (s.enemies.length < this._maxAlive() + 8) {
+              const n = e.elite ? 4 : 3;
+              for (let k = 0; k < n; k++) {
+                const a = (k / n) * Math.PI * 2 + Math.random();
+                this._spawnEnemy(Math.random() < 0.65 ? 'skeleton' : 'bat', {
+                  x: e.x + Math.cos(a) * 34,
+                  y: e.y + Math.sin(a) * 34,
+                  minion: true
+                });
+              }
+              s.shockwaves.push({ x: e.x, y: e.y, maxRadius: 60, color: e.accent, timer: 0.35, duration: 0.35 });
+              this._spawnParticles(e.x, e.y, e.accent, 14, 120);
+            }
+          }
+        }
         e.shootTimer -= dt;
-        if (e.shootTimer <= 0 && d < 320) {
+        if (e.role === 'ranged' && e.shootTimer <= 0 && d < 320) {
           e.shootTimer = e.shootCd;
-          s.projectiles.push({
-            kind: 'enemy_orb',
-            fromEnemy: true,
-            x: e.x + nx * (e.radius + 4),
-            y: e.y + ny * (e.radius + 4),
-            vx: nx * e.projSpeed,
-            vy: ny * e.projSpeed,
-            radius: 6.5,
-            damage: e.damage,
-            life: 2.4,
-            color: '#fb7185'
-          });
+          const baseA = Math.atan2(ny, nx);
+          for (let k = 0; k < e.spread; k++) {
+            const a = baseA + (k - (e.spread - 1) / 2) * 0.26;
+            s.projectiles.push({
+              kind: 'enemy_orb',
+              fromEnemy: true,
+              x: e.x + Math.cos(a) * (e.radius + 4),
+              y: e.y + Math.sin(a) * (e.radius + 4),
+              vx: Math.cos(a) * e.projSpeed,
+              vy: Math.sin(a) * e.projSpeed,
+              radius: 6.5,
+              damage: e.damage,
+              life: 2.4,
+              color: e.orbColor
+            });
+          }
         }
       } else {
         // Basic, Fast (slight weave), Tank
@@ -917,8 +1107,7 @@ export class GameEngine {
       e.kbX *= Math.pow(0.001, dt);
       e.kbY *= Math.pow(0.001, dt);
 
-      e.x = clamp(e.x, e.radius + 8, arenaSize - e.radius - 8);
-      e.y = clamp(e.y, e.radius + 8, arenaSize - e.radius - 8);
+      this._clampWorld(e, e.radius + 8);
 
       // Contact damage with hero
       if (dist(e.x, e.y, hero.x, hero.y) < e.radius + hero.radius - 2) {
@@ -965,8 +1154,8 @@ export class GameEngine {
         for (let i = 0; i < count; i++) {
           const offsetR = i === 0 ? 0 : 75 + Math.random() * 45;
           const offsetA = Math.random() * Math.PI * 2;
-          const tx = clamp(hero.x + Math.cos(offsetA) * offsetR, 65, s.arenaSize - 65);
-          const ty = clamp(hero.y + Math.sin(offsetA) * offsetR, 65, s.arenaSize - 65);
+          const tx = clamp(hero.x + Math.cos(offsetA) * offsetR, s.world.minX + 65, s.world.maxX - 65);
+          const ty = clamp(hero.y + Math.sin(offsetA) * offsetR, s.world.minY + 65, s.world.maxY - 65);
           s.telegraphs.push({
             type: 'circle',
             x: tx,
@@ -1006,8 +1195,8 @@ export class GameEngine {
           duration: 1.05
         });
         if (s.enemies.length < 7) {
-          this._spawnEnemy('skeleton');
-          this._spawnEnemy('bat');
+          this._spawnEnemy('skeleton', { minion: true });
+          this._spawnEnemy('bat', { minion: true });
         }
       }
     }
@@ -1019,6 +1208,15 @@ export class GameEngine {
 
     for (let i = s.telegraphs.length - 1; i >= 0; i--) {
       const tg = s.telegraphs[i];
+      // Exploder killed before its fuse ran out: the blast is cancelled
+      if (tg.source && tg.source.hp <= 0 && !tg.source.exploded) {
+        s.telegraphs.splice(i, 1);
+        continue;
+      }
+      if (tg.source) {
+        tg.x = tg.source.x;
+        tg.y = tg.source.y;
+      }
       tg.timer -= dt;
       if (tg.timer > 0) continue;
 
@@ -1031,9 +1229,15 @@ export class GameEngine {
           timer: 0.32,
           duration: 0.32
         });
-        this._spawnParticles(tg.x, tg.y, '#ff6b35', 18, 175);
-        s.shake = Math.max(s.shake, 7.5);
-        audio.playBossSlam();
+        this._spawnParticles(tg.x, tg.y, '#ff6b35', tg.source ? 26 : 18, 175);
+        s.shake = Math.max(s.shake, tg.source ? 6 : 7.5);
+        if (tg.source) {
+          tg.source.exploded = true;
+          tg.source.hp = 0;
+          audio.playExplosion();
+        } else {
+          audio.playBossSlam();
+        }
 
         if (dist(hero.x, hero.y, tg.x, tg.y) <= tg.radius + hero.radius * 0.6) {
           this._damageHero(tg.damage);
@@ -1071,7 +1275,8 @@ export class GameEngine {
 
   _updateProjectiles(dt) {
     const s = this.state;
-    const { hero, arenaSize } = s;
+    const { hero, world } = s;
+    const farLimit = this._offscreenRadius() + 260;
 
     for (let i = s.projectiles.length - 1; i >= 0; i--) {
       const p = s.projectiles[i];
@@ -1101,7 +1306,8 @@ export class GameEngine {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
-      if (p.life <= 0 || p.x < 0 || p.x > arenaSize || p.y < 0 || p.y > arenaSize) {
+      if (p.life <= 0 || p.x < world.minX || p.x > world.maxX || p.y < world.minY || p.y > world.maxY
+        || dist(p.x, p.y, hero.x, hero.y) > farLimit) {
         s.projectiles.splice(i, 1);
         continue;
       }
@@ -1156,6 +1362,10 @@ export class GameEngine {
 
   _damageEnemy(e, dmg, isCrit, kbX, kbY) {
     const s = this.state;
+    if (e.hp <= 0) return;
+    if (s.runMods.executeBonus > 0 && e.hp < e.maxHp * 0.35) {
+      dmg = Math.round(dmg * (1 + s.runMods.executeBonus));
+    }
     e.hp -= dmg;
     e.hitFlash = 0.095;
     if (!e.isBoss) {
@@ -1171,21 +1381,30 @@ export class GameEngine {
     s.floatingTexts.push({
       x: e.x + (Math.random() - 0.5) * 16,
       y: e.y - e.radius - 4,
-      vy: isCrit ? -68 : -48,
+      vy: isCrit ? -78 : -48,
       text: isCrit ? `${dmg}!` : `${dmg}`,
       color: isCrit ? '#fbbf24' : '#ffffff',
       isCrit,
-      life: 0.65,
-      maxLife: 0.65
+      life: isCrit ? 0.85 : 0.65,
+      maxLife: isCrit ? 0.85 : 0.65
     });
 
     if (isCrit) {
-      s.shake = Math.max(s.shake, 3.2);
+      s.shake = Math.max(s.shake, 4.6);
+      this._hitStop(0.035, true);
     }
 
     if (e.hp <= 0) {
       this._onEnemyKilled(e);
     }
+  }
+
+  _hitStop(t, minor = false) {
+    if (minor) {
+      if (this._hitstopCd > 0) return;
+      this._hitstopCd = 0.32;
+    }
+    this._hitstop = Math.max(this._hitstop, t);
   }
 
   _onEnemyKilled(e) {
@@ -1194,7 +1413,29 @@ export class GameEngine {
     s.kills += 1;
 
     audio.playEnemyDeath(e.isBoss);
-    this._spawnParticles(e.x, e.y, e.accent, e.isBoss ? 36 : 12, e.isBoss ? 220 : 140);
+    const big = e.isBoss || e.elite;
+    this._spawnParticles(e.x, e.y, e.accent, e.isBoss ? 40 : e.elite ? 26 : 14, e.isBoss ? 240 : big ? 190 : 150);
+    this._spawnParticles(e.x, e.y, '#fff2dc', big ? 10 : 4, big ? 160 : 110);
+    // Death pop: quick ring in the enemy's color
+    s.shockwaves.push({
+      x: e.x,
+      y: e.y,
+      maxRadius: e.radius * (big ? 3.4 : 2.2),
+      color: e.accent,
+      timer: big ? 0.34 : 0.2,
+      duration: big ? 0.34 : 0.2
+    });
+    if (e.elite) {
+      s.shake = Math.max(s.shake, 6);
+      this._hitStop(0.08);
+      if (Math.random() < ELITE.crystalChance) {
+        s.crystalsEarned += 1;
+        s.floatingTexts.push({
+          x: e.x, y: e.y - e.radius - 14, vy: -40, text: '+1 💎', color: '#38bdf8',
+          isCrit: true, life: 1.0, maxLife: 1.0
+        });
+      }
+    }
 
     if (runMods.lifeOnKill > 0 && hero.hp < hero.maxHp) {
       hero.hp = Math.min(hero.maxHp, hero.hp + runMods.lifeOnKill);
@@ -1221,7 +1462,15 @@ export class GameEngine {
     });
 
     // Spawn Gold Coin(s)
-    const coinCount = e.isBoss ? 8 : e.role === 'tank' ? 3 : 1;
+    // Golem breaks into smaller explosive pieces
+    if (e.splitInto && !s.ended) {
+      for (let k = 0; k < e.splitCount; k++) {
+        const a = (k / e.splitCount) * Math.PI * 2 + Math.random();
+        this._spawnEnemy(e.splitInto, { x: e.x + Math.cos(a) * 26, y: e.y + Math.sin(a) * 26, minion: true });
+      }
+    }
+
+    const coinCount = e.isBoss ? 8 : e.elite ? 5 : e.role === 'tank' ? 3 : 1;
     const goldPerCoin = Math.max(1, Math.round(e.gold / coinCount));
     for (let i = 0; i < coinCount; i++) {
       s.pickups.push({
@@ -1235,7 +1484,7 @@ export class GameEngine {
     }
 
     // Occasional Health Heart drop from tanks or lucky kills
-    if ((e.role === 'tank' && Math.random() < 0.45) || Math.random() < 0.038) {
+    if (((e.role === 'tank' || e.elite) && Math.random() < 0.45) || (!e.minion && Math.random() < 0.038)) {
       s.pickups.push({
         kind: 'heart',
         x: e.x + (Math.random() - 0.5) * 20,
@@ -1248,7 +1497,7 @@ export class GameEngine {
 
     if (e.isBoss && !s.ended) {
       s.boss = null;
-      s.shake = 12;
+      s.shake = 14;
       audio.playVictory();
       // Pull all remaining coins/xp instantly and complete chapter!
       s.goldEarned += e.gold;
@@ -1261,7 +1510,9 @@ export class GameEngine {
     const { hero } = s;
     if (hero.invulnTimer > 0 || s.ended) return;
 
+    amount = Math.max(1, Math.round(amount * (1 - s.runMods.damageReduction)));
     hero.hp = Math.max(0, hero.hp - amount);
+    this._hitStop(0.05);
     hero.invulnTimer = 0.62;
     hero.hitFlash = 0.14;
     hero.hurtScreenAlpha = 1.0;
@@ -1293,6 +1544,10 @@ export class GameEngine {
     for (let i = s.pickups.length - 1; i >= 0; i--) {
       const p = s.pickups[i];
       const d = dist(hero.x, hero.y, p.x, p.y);
+      if (s.map !== 'arena' && d > 1600) {
+        s.pickups.splice(i, 1);
+        continue;
+      }
       if (d <= magRadius) {
         p.magnetized = true;
       }
@@ -1316,7 +1571,7 @@ export class GameEngine {
           continue;
         } else if (p.kind === 'gold') {
           audio.playGold();
-          s.goldEarned += p.value;
+          s.goldEarned += Math.round(p.value * runMods.goldMult);
         } else if (p.kind === 'heart') {
           audio.playGem();
           const heal = p.value;
@@ -1402,13 +1657,16 @@ export class GameEngine {
     this.activeTouchId = null;
 
     const bonusGold = victory ? s.chapter.clearBonusGold : 0;
-    const bonusCrystals = victory ? s.chapter.clearBonusCrystals : Math.floor(s.kills / 18);
+    const bonusCrystals = (victory ? s.chapter.clearBonusCrystals : Math.floor(s.kills / 18)) + s.crystalsEarned;
 
     this.cb.onRunEnd({
       victory,
       chapter: s.chapter,
       waveReached: Math.min(s.chapter.waves.length, s.waveIndex + 1),
       totalWaves: s.chapter.waves.length,
+      timeSurvived: s.surviveElapsed,
+      surviveTime: s.surviveTime,
+      bossReached: s.bossSpawned,
       kills: s.kills,
       level: s.level,
       goldEarned: s.goldEarned + bonusGold,
@@ -1424,9 +1682,7 @@ export class GameEngine {
     this.cb.onHudUpdate({
       force,
       chapterId: s.chapter.id,
-      waveLabel: s.bossSpawned
-        ? 'CHEFE'
-        : `ONDA ${Math.min(s.waveIndex + 1, s.chapter.waves.length)}/${s.chapter.waves.length}`,
+      waveLabel: s.bossSpawned ? 'CHEFE' : `⏳ ${fmtClock(s.surviveTime - s.surviveElapsed)}`,
       level: s.level,
       xpPct: Math.min(100, (s.xp / s.xpToNext) * 100),
       gold: s.goldEarned,

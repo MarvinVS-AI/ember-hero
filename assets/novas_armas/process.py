@@ -79,8 +79,10 @@ def heroes():
     return H / REF_H
 
 
-def fit(name, size=None, height=None, pad=0.06):
+def fit(name, size=None, height=None, pad=0.06, mirror=False):
     img = chroma(os.path.join(HERE, name + '.jpg'))
+    if mirror:
+        img = img.transpose(Image.FLIP_LEFT_RIGHT)
     x0, y0, x1, y1 = bbox(img)
     img = img.crop((x0, y0, x1, y1))
     w, h = img.size
@@ -104,3 +106,21 @@ if __name__ == '__main__':
         fit(n, height=32)
     for n in ['proj_arcane_orb', 'proj_fire_orb']:
         fit(n, height=64)
+    # Armaduras: processa so as que ja foram baixadas (.jpg ou .png)
+    for a in ['iron_helm', 'hunter_hood', 'plate_chest', 'ember_robe',
+              'iron_greaves', 'leather_pants', 'iron_boots', 'swift_boots']:
+        n = 'icon_' + a
+        for ext in ('.jpg', '.png'):
+            src = os.path.join(HERE, n + ext)
+            if os.path.exists(src):
+                if ext == '.png':
+                    Image.open(src).convert('RGB').save(os.path.join(HERE, n + '.jpg'), quality=95)
+                fit(n, size=128)
+                break
+        else:
+            print('faltando:', n)
+    # Inimigos novos (sprite base olhando para a direita)
+    for n, h, m in [('enemy_exploder', 150, True), ('enemy_summoner', 160, False),
+                    ('enemy_imp', 120, True), ('enemy_golem', 180, False)]:
+        if os.path.exists(os.path.join(HERE, n + '.jpg')):
+            fit(n, height=h, mirror=m)

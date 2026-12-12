@@ -7,6 +7,7 @@ export const RARITIES = {
     color: '#9ca3af',
     glow: 'rgba(156, 163, 175, 0.35)',
     mult: 1.0,
+    maxLevel: 5,
     recycleGold: 22,
     recycleCrystals: 2,
     bonusCrit: 0
@@ -16,60 +17,72 @@ export const RARITIES = {
     name: 'Incomum',
     color: '#22c55e',
     glow: 'rgba(34, 197, 94, 0.42)',
-    mult: 1.28,
-    recycleGold: 42,
+    mult: 1.5,
+    maxLevel: 10,
+    recycleGold: 45,
     recycleCrystals: 5,
-    bonusCrit: 0.02
+    bonusCrit: 0.03
   },
   rare: {
     id: 'rare',
     name: 'Raro',
     color: '#3b82f6',
     glow: 'rgba(59, 130, 246, 0.5)',
-    mult: 1.62,
-    recycleGold: 75,
-    recycleCrystals: 10,
-    bonusCrit: 0.04
+    mult: 2.2,
+    maxLevel: 15,
+    recycleGold: 110,
+    recycleCrystals: 14,
+    bonusCrit: 0.06
   },
   epic: {
     id: 'epic',
     name: 'Épico',
     color: '#a855f7',
     glow: 'rgba(168, 85, 247, 0.55)',
-    mult: 2.08,
-    recycleGold: 130,
-    recycleCrystals: 20,
-    bonusCrit: 0.07
+    mult: 3.3,
+    maxLevel: 20,
+    recycleGold: 260,
+    recycleCrystals: 35,
+    bonusCrit: 0.1
   },
   legendary: {
     id: 'legendary',
     name: 'Lendário',
     color: '#f59e0b',
     glow: 'rgba(245, 158, 11, 0.65)',
-    mult: 2.7,
-    recycleGold: 240,
-    recycleCrystals: 40,
-    bonusCrit: 0.12
+    mult: 5.0,
+    maxLevel: 25,
+    recycleGold: 600,
+    recycleCrystals: 80,
+    bonusCrit: 0.16
   }
 };
 
+// Custo por tipo de baú (armas um pouco mais caro) e moeda (ouro ou cristais/místico)
 export const CHEST_COSTS = {
-  gold: 80,
-  mystic: 25
+  weapons: { gold: 100, mystic: 30 },
+  armor: { gold: 80, mystic: 25 }
 };
+
+// Item level (forge): each level adds this much base damage, cost grows per level
+export const ITEM_LEVEL_DMG = 0.1;
+export const ITEM_LEVEL_COST = { base: 30, scale: 1.32 };
+// Merge 3 items of one rarity into 1 of the next rarity (gold cost by source rarity)
+export const MERGE_COST = { common: 40, uncommon: 120, rare: 350, epic: 900 };
 
 export const CHEST_WEIGHTS = {
   gold: [
-    { rarity: 'common', weight: 46 },
-    { rarity: 'uncommon', weight: 30 },
-    { rarity: 'rare', weight: 15 },
-    { rarity: 'epic', weight: 7 },
-    { rarity: 'legendary', weight: 2 }
+    { rarity: 'common', weight: 70 },
+    { rarity: 'uncommon', weight: 24 },
+    { rarity: 'rare', weight: 5.2 },
+    { rarity: 'epic', weight: 0.75 },
+    { rarity: 'legendary', weight: 0.05 }
   ],
   mystic: [
-    { rarity: 'rare', weight: 58 },
-    { rarity: 'epic', weight: 30 },
-    { rarity: 'legendary', weight: 12 }
+    { rarity: 'uncommon', weight: 40 },
+    { rarity: 'rare', weight: 46 },
+    { rarity: 'epic', weight: 12 },
+    { rarity: 'legendary', weight: 2 }
   ]
 };
 
@@ -181,6 +194,78 @@ export const SUB_WEAPONS = {
     splashRadius: 62,
     range: 225,
     color: '#fb923c'
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Armaduras: 4 slots extras. Cada peça dá vida + um bônus próprio.
+// hp = vida, armor = redução de dano, speed = velocidade, crit = crítico, atk = ataque.
+// Tudo é multiplicado pela raridade e pelo nível da peça.
+// ---------------------------------------------------------------------------
+export const ARMOR_SLOTS = [
+  { key: 'helmet', name: 'Capacete', icon: '⛑️' },
+  { key: 'chest', name: 'Peitoral', icon: '🛡️' },
+  { key: 'legs', name: 'Calça', icon: '👖' },
+  { key: 'boots', name: 'Bota', icon: '🥾' }
+];
+
+export const ARMORS = {
+  iron_helm: {
+    id: 'iron_helm', slot: 'helmet', name: 'Elmo de Ferro', icon: '⛑️', img: './assets/sprites/icon_iron_helm.webp',
+    desc: 'Elmo pesado de ferro batido. Aguenta pancada.',
+    hp: 12, armor: 0.02
+  },
+  hunter_hood: {
+    id: 'hunter_hood', slot: 'helmet', name: 'Capuz do Caçador', icon: '🎭', img: './assets/sprites/icon_hunter_hood.webp',
+    desc: 'Capuz leve que aguça a mira: mais golpes críticos.',
+    hp: 6, crit: 0.02
+  },
+  plate_chest: {
+    id: 'plate_chest', slot: 'chest', name: 'Couraça de Placas', icon: '🛡️', img: './assets/sprites/icon_plate_chest.webp',
+    desc: 'Placas de aço sobrepostas. Muita vida e defesa.',
+    hp: 26, armor: 0.03
+  },
+  ember_robe: {
+    id: 'ember_robe', slot: 'chest', name: 'Gibão do Caçador', icon: '🧥', img: './assets/sprites/icon_ember_robe.webp',
+    desc: 'Gibão de couro do caçador, leve e firme: mais ataque.',
+    hp: 14, atk: 3
+  },
+  iron_greaves: {
+    id: 'iron_greaves', slot: 'legs', name: 'Grevas de Ferro', icon: '👖', img: './assets/sprites/icon_iron_greaves.webp',
+    desc: 'Proteção reforçada para as pernas.',
+    hp: 16, armor: 0.02
+  },
+  leather_pants: {
+    id: 'leather_pants', slot: 'legs', name: 'Calça de Couro', icon: '🩳', img: './assets/sprites/icon_leather_pants.webp',
+    desc: 'Couro macio que não atrapalha o movimento.',
+    hp: 10, speed: 0.04
+  },
+  iron_boots: {
+    id: 'iron_boots', slot: 'boots', name: 'Botas de Ferro', icon: '🥾', img: './assets/sprites/icon_iron_boots.webp',
+    desc: 'Botas pesadas que firmam o passo.',
+    hp: 10, armor: 0.015
+  },
+  swift_boots: {
+    id: 'swift_boots', slot: 'boots', name: 'Botas Velozes', icon: '👟', img: './assets/sprites/icon_swift_boots.webp',
+    desc: 'Botas leves de viajante: muito mais velocidade.',
+    hp: 4, speed: 0.07
+  }
+};
+
+// Sets: equipar as 4 peças do mesmo set dá um bônus extra.
+// Bônus em % (armor, speed, crit) ou valor (hp, atk), somados aos das peças.
+export const ARMOR_SETS = {
+  iron: {
+    id: 'iron', name: 'Set de Ferro', color: '#9ca3af',
+    pieces: ['iron_helm', 'plate_chest', 'iron_greaves', 'iron_boots'],
+    bonus: { hp: 40, armor: 8 },
+    desc: '+40 de vida e +8% de redução de dano'
+  },
+  hunter: {
+    id: 'hunter', name: 'Set do Caçador', color: '#4ade80',
+    pieces: ['hunter_hood', 'ember_robe', 'leather_pants', 'swift_boots'],
+    bonus: { speed: 8, crit: 6, atk: 4 },
+    desc: '+8% de velocidade, +6% de crítico e +4 de ataque'
   }
 };
 
@@ -396,6 +481,45 @@ export const RUN_BUFFS = [
         apply(run) { run.dashNovaLevel += lv; }
       };
     }
+  },
+  {
+    id: 'stoneskin',
+    name: 'Pele de Pedra',
+    icon: '🛡️',
+    maxStacks: 4,
+    build(rarity) {
+      const pct = Math.round(8 * BUFF_RARITY_MULT[rarity]);
+      return {
+        desc: `-${pct}% Dano recebido.`,
+        apply(run) { run.damageReduction = Math.min(0.6, run.damageReduction + pct / 100); }
+      };
+    }
+  },
+  {
+    id: 'executioner',
+    name: 'Carrasco',
+    icon: '🪓',
+    maxStacks: 4,
+    build(rarity) {
+      const pct = Math.round(25 * BUFF_RARITY_MULT[rarity]);
+      return {
+        desc: `+${pct}% Dano em inimigos com menos de 35% de vida.`,
+        apply(run) { run.executeBonus += pct / 100; }
+      };
+    }
+  },
+  {
+    id: 'greed',
+    name: 'Ganância',
+    icon: '💰',
+    maxStacks: 4,
+    build(rarity) {
+      const pct = Math.round(18 * BUFF_RARITY_MULT[rarity]);
+      return {
+        desc: `+${pct}% Ouro coletado na partida.`,
+        apply(run) { run.goldMult += pct / 100; }
+      };
+    }
   }
 ];
 
@@ -454,7 +578,91 @@ export const ENEMY_TYPES = {
     projSpeed: 215,
     color: '#7e22ce',
     accent: '#fb7185'
+  },
+  exploder: {
+    id: 'exploder',
+    name: 'Carniçal Explosivo',
+    role: 'exploder',
+    sprite: 'exploder',
+    drawH: 46,
+    hp: 46,
+    speed: 104,
+    damage: 30,
+    radius: 13,
+    xp: 14,
+    gold: 7,
+    fuseRange: 62,
+    fuseTime: 0.75,
+    blastRadius: 82,
+    color: '#f97316',
+    accent: '#fb923c'
+  },
+  summoner: {
+    id: 'summoner',
+    name: 'Necromante',
+    role: 'summoner',
+    sprite: 'summoner',
+    drawH: 60,
+    hp: 95,
+    speed: 52,
+    damage: 14,
+    radius: 16,
+    xp: 30,
+    gold: 18,
+    preferDist: 260,
+    summonCd: 4.6,
+    color: '#22c55e',
+    accent: '#86efac'
+  },
+  imp: {
+    id: 'imp',
+    name: 'Diabrete de Fogo',
+    role: 'ranged',
+    sprite: 'imp',
+    drawH: 46,
+    hp: 34,
+    speed: 118,
+    damage: 15,
+    radius: 12,
+    xp: 15,
+    gold: 9,
+    preferDist: 210,
+    shootCd: 2.4,
+    projSpeed: 230,
+    spread: 3,
+    orbColor: '#fb923c',
+    color: '#ea580c',
+    accent: '#fdba74'
+  },
+  golem: {
+    id: 'golem',
+    name: 'Golem de Obsidiana',
+    role: 'tank',
+    sprite: 'golem',
+    drawH: 88,
+    hp: 420,
+    speed: 44,
+    damage: 36,
+    radius: 26,
+    xp: 48,
+    gold: 30,
+    splitInto: 'exploder',
+    splitCount: 2,
+    color: '#292524',
+    accent: '#f97316'
   }
+};
+
+// Elite: chance por fase de um inimigo comum nascer elite (mais forte, brilha, dá mais ouro).
+export const ELITE = {
+  baseChance: 0.035,
+  perPhase: 0.012,
+  hpMult: 3.2,
+  dmgMult: 1.35,
+  sizeMult: 1.3,
+  goldMult: 4,
+  xpMult: 3,
+  crystalChance: 0.35
 };
 
 export const CHAPTERS = [
@@ -463,6 +671,10 @@ export const CHAPTERS = [
     name: 'Cripta das Cinzas',
     desc: 'Salões de pedra antiga iluminados por tochas moribundas.',
     recommendedPower: 95,
+    map: 'arena',
+    scenery: 'crypt',
+    mapLabel: 'Arena fechada',
+    surviveTime: 150,
     hpScale: 1.0,
     dmgScale: 1.0,
     goldScale: 1.0,
@@ -499,27 +711,31 @@ export const CHAPTERS = [
   {
     id: 2,
     name: 'Catacumbas Profundas',
-    desc: 'Corredores úmidos tomados por espectros e magos de sangue.',
+    desc: 'Catacumbas sem fim, cheias de túmulos, ossadas e musgo. Novos: Carniçal Explosivo e Necromante.',
     recommendedPower: 185,
+    map: 'infinite',
+    scenery: 'catacomb',
+    mapLabel: 'Mapa infinito',
+    surviveTime: 210,
     hpScale: 1.75,
     dmgScale: 1.45,
     goldScale: 1.5,
     clearBonusGold: 185,
     clearBonusCrystals: 24,
     theme: {
-      floorA: '#121a1c',
-      floorB: '#162024',
-      grout: '#090e10',
+      floorA: '#181d16',
+      floorB: '#1d2419',
+      grout: '#0b0e09',
       torch: '#34d399',
       ambient: 'rgba(52, 211, 153, 0.11)',
-      wall: '#1d2b2e'
+      wall: '#27301f'
     },
     waves: [
       { count: 15, interval: 0.92, pool: ['skeleton', 'bat', 'cultist'] },
-      { count: 20, interval: 0.82, pool: ['bat', 'bat', 'brute', 'cultist'] },
-      { count: 24, interval: 0.74, pool: ['skeleton', 'bat', 'brute', 'cultist', 'cultist'] },
-      { count: 28, interval: 0.66, pool: ['bat', 'brute', 'brute', 'cultist', 'cultist'] },
-      { count: 32, interval: 0.6, pool: ['bat', 'brute', 'brute', 'cultist', 'cultist'] }
+      { count: 20, interval: 0.82, pool: ['bat', 'bat', 'brute', 'cultist', 'exploder'] },
+      { count: 24, interval: 0.74, pool: ['skeleton', 'bat', 'brute', 'cultist', 'exploder', 'summoner'] },
+      { count: 28, interval: 0.66, pool: ['bat', 'brute', 'exploder', 'cultist', 'summoner'] },
+      { count: 32, interval: 0.6, pool: ['bat', 'brute', 'brute', 'cultist', 'exploder', 'summoner'] }
     ],
     boss: {
       id: 'crimson_reaver',
@@ -537,27 +753,32 @@ export const CHAPTERS = [
   {
     id: 3,
     name: 'Trono de Obsidiana',
-    desc: 'O coração vulcânico da masmorra onde habita o Soberano.',
+    desc: 'Um corredor vulcânico entre rios de lava, sem fim para cima e para baixo. Novos: Diabrete de Fogo e Golem.',
     recommendedPower: 310,
+    map: 'corridor',
+    scenery: 'volcano',
+    mapLabel: 'Corredor sem fim (cima/baixo)',
+    corridorWidth: 760,
+    surviveTime: 270,
     hpScale: 2.75,
     dmgScale: 1.95,
     goldScale: 2.2,
     clearBonusGold: 320,
     clearBonusCrystals: 42,
     theme: {
-      floorA: '#1b1116',
-      floorB: '#23151b',
-      grout: '#0f080b',
+      floorA: '#16101a',
+      floorB: '#1b1320',
+      grout: '#0a060c',
       torch: '#ff4d1a',
       ambient: 'rgba(255, 68, 24, 0.16)',
       wall: '#311a20'
     },
     waves: [
-      { count: 18, interval: 0.84, pool: ['bat', 'brute', 'cultist'] },
-      { count: 24, interval: 0.72, pool: ['skeleton', 'bat', 'brute', 'cultist'] },
-      { count: 28, interval: 0.64, pool: ['bat', 'brute', 'brute', 'cultist', 'cultist'] },
-      { count: 32, interval: 0.58, pool: ['bat', 'brute', 'brute', 'cultist', 'cultist'] },
-      { count: 36, interval: 0.54, pool: ['bat', 'brute', 'brute', 'cultist', 'cultist'] }
+      { count: 18, interval: 0.84, pool: ['bat', 'brute', 'cultist', 'exploder', 'imp'] },
+      { count: 24, interval: 0.72, pool: ['skeleton', 'bat', 'imp', 'cultist', 'exploder', 'summoner'] },
+      { count: 28, interval: 0.64, pool: ['bat', 'brute', 'exploder', 'imp', 'golem', 'summoner'] },
+      { count: 32, interval: 0.58, pool: ['bat', 'imp', 'exploder', 'golem', 'cultist', 'summoner'] },
+      { count: 36, interval: 0.54, pool: ['imp', 'brute', 'golem', 'exploder', 'cultist', 'summoner', 'imp'] }
     ],
     boss: {
       id: 'ember_overlord',

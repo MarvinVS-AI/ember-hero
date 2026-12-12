@@ -369,67 +369,122 @@ export class GameRenderer {
   }
 
   _drawDungeonFloor(ctx, state, camX, camY, w, h, theme, time) {
-    const arena = state.arenaSize;
+    const map = state.map || 'arena';
+    const scenery = state.chapter.scenery || 'crypt';
+    const wb = state.world || { minX: 0, maxX: state.arenaSize, minY: 0, maxY: state.arenaSize };
     const tile = 56;
-    const startCol = Math.max(0, Math.floor(camX / tile));
-    const endCol = Math.min(Math.ceil(arena / tile), Math.ceil((camX + w) / tile));
-    const startRow = Math.max(0, Math.floor(camY / tile));
-    const endRow = Math.min(Math.ceil(arena / tile), Math.ceil((camY + h) / tile));
+    const x0 = Math.max(camX - tile, wb.minX);
+    const x1 = Math.min(camX + w + tile, wb.maxX);
+    const y0 = Math.max(camY - tile, wb.minY);
+    const y1 = Math.min(camY + h + tile, wb.maxY);
+    const lights = (this._lights = []);
 
-    ctx.fillStyle = theme.grout;
-    ctx.fillRect(0, 0, arena, arena);
+    // Outside the corridor walls: lava rivers (volcano) or void
+    if (map === 'corridor') this._drawCorridorOutside(ctx, wb, camX, camY, w, h, scenery, time);
 
-    for (let r = startRow; r < endRow; r++) {
-      for (let c = startCol; c < endCol; c++) {
-        const x = c * tile;
-        const y = r * tile;
-        const n = hash2(c, r);
-        ctx.fillStyle = (r + c) % 2 === 0 ? theme.floorA : theme.floorB;
-        ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
-        if (n > 0.84) {
-          ctx.strokeStyle = 'rgba(0,0,0,0.32)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(x + 10, y + 16);
-          ctx.lineTo(x + 28, y + 26);
-          ctx.lineTo(x + 20, y + 42);
-          ctx.stroke();
-        } else if (n < 0.08) {
-          ctx.fillStyle = 'rgba(255,255,255,0.025)';
-          ctx.fillRect(x + 8, y + 8, 12, 12);
+    if (x1 > x0 && y1 > y0) {
+      ctx.fillStyle = theme.grout;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      const startCol = Math.floor(x0 / tile);
+      const endCol = Math.ceil(x1 / tile);
+      const startRow = Math.floor(y0 / tile);
+      const endRow = Math.ceil(y1 / tile);
+      for (let r = startRow; r < endRow; r++) {
+        for (let c = startCol; c < endCol; c++) {
+          this._drawFloorTile(ctx, scenery, c * tile, r * tile, tile, hash2(c, r), hash2(c + 91, r - 37), theme, time);
+        }
+      }
+      // Props on a coarse grid (decoration only, no collision)
+      const cell = 168;
+      for (let r = Math.floor(y0 / cell); r <= Math.ceil(y1 / cell); r++) {
+        for (let c = Math.floor(x0 / cell); c <= Math.ceil(x1 / cell); c++) {
+          const p = hash2(c * 3.7 + 11, r * 5.3 - 7);
+          const px = c * cell + 30 + hash2(c - 5, r + 9) * (cell - 60);
+          const py = r * cell + 30 + hash2(c + 13, r - 3) * (cell - 60);
+          if (px < wb.minX + 50 || px > wb.maxX - 50 || py < wb.minY + 50 || py > wb.maxY - 50) continue;
+          if (Math.abs(px - state.hero.x) < 1 && Math.abs(py - state.hero.y) < 1) continue;
+          this._drawProp(ctx, scenery, px, py, p, theme, time, lights);
         }
       }
     }
 
-    // Center ritual circle subtle decoration
-    const mid = arena / 2;
-    ctx.save();
-    ctx.strokeStyle = theme.ambient;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(mid, mid, 120, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(mid, mid, 84, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    if (map === 'arena') {
+      // Center ritual circle subtle decoration
+      const mid = state.arenaSize / 2;
+      ctx.save();
+      ctx.strokeStyle = theme.ambient;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(mid, mid, 120, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(mid, mid, 84, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
 
-    // Arena boundary walls
-    const wallT = 36;
-    ctx.fillStyle = theme.wall;
-    ctx.fillRect(-wallT, -wallT, arena + wallT * 2, wallT);
-    ctx.fillRect(-wallT, arena, arena + wallT * 2, wallT);
-    ctx.fillRect(-wallT, 0, wallT, arena);
-    ctx.fillRect(arena, 0, wallT, arena);
+      const arena = state.arenaSize;
+      const wallT = 36;
+      ctx.fillStyle = theme.wall;
+      ctx.fillRect(-wallT, -wallT, arena + wallT * 2, wallT);
+      ctx.fillRect(-wallT, arena, arena + wallT * 2, wallT);
+      ctx.fillRect(-wallT, 0, wallT, arena);
+      ctx.fillRect(arena, 0, wallT, arena);
+      ctx.strokeStyle = 'rgba(255, 165, 90, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, arena, arena);
+      for (const t of state.torches) lights.push(t);
+    } else if (map === 'corridor') {
+      const wallT = 40;
+      const top = camY - 10;
+      const hh = h + 20;
+      ctx.fillStyle = theme.wall;
+      ctx.fillRect(wb.minX - wallT, top, wallT, hh);
+      ctx.fillRect(wb.maxX, top, wallT, hh);
+      // Stone block seams on the walls
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+      ctx.lineWidth = 2;
+      const seam = 48;
+      for (let y = Math.floor(top / seam) * seam; y < top + hh; y += seam) {
+        ctx.beginPath();
+        ctx.moveTo(wb.minX - wallT, y);
+        ctx.lineTo(wb.minX, y);
+        ctx.moveTo(wb.maxX, y + seam / 2);
+        ctx.lineTo(wb.maxX + wallT, y + seam / 2);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = scenery === 'volcano' ? 'rgba(255, 110, 40, 0.45)' : 'rgba(255, 165, 90, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(wb.minX, top);
+      ctx.lineTo(wb.minX, top + hh);
+      ctx.moveTo(wb.maxX, top);
+      ctx.lineTo(wb.maxX, top + hh);
+      ctx.stroke();
+      // Braziers along both walls
+      const step = 240;
+      for (let k = Math.floor((camY - 100) / step); k <= Math.ceil((camY + h + 100) / step); k++) {
+        lights.push({ x: wb.minX + 14, y: k * step, phase: k * 1.3 });
+        lights.push({ x: wb.maxX - 14, y: k * step + step / 2, phase: k * 2.1 });
+      }
+    }
 
-    ctx.strokeStyle = 'rgba(255, 165, 90, 0.25)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(0, 0, arena, arena);
-
-    // Wall torches
-    for (const t of state.torches) {
+    // Torches / braziers / candles
+    for (const t of lights) {
       if (t.x < camX - 80 || t.x > camX + w + 80 || t.y < camY - 80 || t.y > camY + h + 80) continue;
       const flick = 0.88 + Math.sin(time * 12 + t.phase) * 0.14;
+      if (t.candle) {
+        for (let k = 0; k < 3; k++) {
+          const ox = (k - 1) * 9;
+          const oy = k === 1 ? -3 : 2;
+          ctx.fillStyle = '#d6d3c4';
+          ctx.fillRect(t.x + ox - 2.5, t.y + oy - 8, 5, 10);
+          ctx.fillStyle = theme.torch;
+          ctx.beginPath();
+          ctx.arc(t.x + ox, t.y + oy - 11, 3 * flick, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        continue;
+      }
       ctx.fillStyle = '#2d2335';
       ctx.beginPath();
       ctx.arc(t.x, t.y, 9, 0, Math.PI * 2);
@@ -445,6 +500,209 @@ export class GameRenderer {
     }
   }
 
+  _drawCorridorOutside(ctx, wb, camX, camY, w, h, scenery, time) {
+    const leftW = wb.minX - 40 - camX;
+    const rightX = wb.maxX + 40;
+    const rightW = camX + w - rightX;
+    if (scenery !== 'volcano') return;
+    const drawLava = (x, width) => {
+      if (width <= 0) return;
+      ctx.fillStyle = '#7c1d06';
+      ctx.fillRect(x, camY, width, h);
+      // Slow glowing bands flowing downwards
+      const band = 70;
+      const off = (time * 26) % band;
+      for (let y = Math.floor(camY / band) * band - band; y < camY + h + band; y += band) {
+        const yy = y + off;
+        const g = 0.35 + 0.25 * Math.sin(yy * 0.05 + time * 2);
+        ctx.fillStyle = `rgba(255, 120, 30, ${g})`;
+        ctx.fillRect(x, yy, width, band * 0.45);
+        ctx.fillStyle = `rgba(255, 220, 120, ${g * 0.5})`;
+        ctx.fillRect(x, yy + band * 0.12, width, band * 0.12);
+      }
+    };
+    drawLava(camX, leftW);
+    drawLava(rightX, rightW);
+  }
+
+  _drawFloorTile(ctx, scenery, x, y, tile, n, n2, theme, time) {
+    if (scenery === 'catacomb') {
+      // Irregular old flagstones with moss
+      ctx.fillStyle = n < 0.5 ? theme.floorA : theme.floorB;
+      const ins = 2 + Math.floor(n2 * 3);
+      ctx.fillRect(x + ins, y + ins, tile - ins * 2, tile - ins * 2);
+      if (n2 > 0.82) {
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.09)';
+        ctx.beginPath();
+        ctx.ellipse(x + tile * 0.5, y + tile * 0.55, 18, 11, n * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (n > 0.88) {
+        ctx.strokeStyle = 'rgba(0,0,0,0.38)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 30);
+        ctx.lineTo(x + 24, y + 22);
+        ctx.lineTo(x + 40, y + 34);
+        ctx.stroke();
+      }
+      return;
+    }
+    if (scenery === 'volcano') {
+      // Dark obsidian with glowing lava cracks
+      ctx.fillStyle = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0 ? theme.floorA : theme.floorB;
+      ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+      if (n > 0.8) {
+        const glow = 0.35 + 0.3 * Math.sin(time * 2.4 + n * 20);
+        ctx.strokeStyle = `rgba(255, 110, 30, ${glow})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + 14 + n2 * 20);
+        ctx.lineTo(x + 22, y + 26);
+        ctx.lineTo(x + 30, y + 18 + n2 * 14);
+        ctx.lineTo(x + 50, y + 34);
+        ctx.stroke();
+      } else if (n < 0.1) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.fillRect(x + 10, y + 10, 14, 6);
+      }
+      return;
+    }
+    // crypt (chapter 1 look)
+    ctx.fillStyle = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0 ? theme.floorA : theme.floorB;
+    ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+    if (n > 0.84) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x + 10, y + 16);
+      ctx.lineTo(x + 28, y + 26);
+      ctx.lineTo(x + 20, y + 42);
+      ctx.stroke();
+    } else if (n < 0.08) {
+      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      ctx.fillRect(x + 8, y + 8, 12, 12);
+    }
+  }
+
+  _drawProp(ctx, scenery, x, y, p, theme, time, lights) {
+    if (scenery === 'catacomb') {
+      if (p < 0.1) {
+        // Tombstone
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.beginPath();
+        ctx.ellipse(x, y + 12, 15, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#3d4a4c';
+        ctx.beginPath();
+        ctx.moveTo(x - 11, y + 12);
+        ctx.lineTo(x - 11, y - 8);
+        ctx.arc(x, y - 8, 11, Math.PI, 0);
+        ctx.lineTo(x + 11, y + 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#273133';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 12);
+        ctx.lineTo(x, y + 2);
+        ctx.moveTo(x - 5, y - 7);
+        ctx.lineTo(x + 5, y - 7);
+        ctx.stroke();
+      } else if (p < 0.19) {
+        // Bone pile + skull
+        ctx.strokeStyle = '#a8a29e';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y + 4);
+        ctx.lineTo(x + 6, y - 2);
+        ctx.moveTo(x - 4, y + 8);
+        ctx.lineTo(x + 12, y + 6);
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+        ctx.fillStyle = '#d6d3d1';
+        ctx.beginPath();
+        ctx.arc(x + 2, y - 6, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1c1917';
+        ctx.fillRect(x - 1, y - 7, 2, 2);
+        ctx.fillRect(x + 3, y - 7, 2, 2);
+      } else if (p < 0.26) {
+        // Puddle
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 26, 12, p * 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.12)';
+        ctx.fillRect(x - 8, y - 3, 10, 2);
+      } else if (p < 0.31) {
+        // Broken pillar base
+        ctx.fillStyle = '#263234';
+        ctx.beginPath();
+        ctx.arc(x, y, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#34413f';
+        ctx.beginPath();
+        ctx.arc(x - 2, y - 3, 11, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p > 0.86) {
+        lights.push({ x, y, phase: p * 40, candle: true });
+      }
+      return;
+    }
+    if (scenery === 'volcano') {
+      if (p < 0.11) {
+        // Obsidian shards
+        ctx.fillStyle = '#2a1430';
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y + 10);
+        ctx.lineTo(x - 4, y - 16);
+        ctx.lineTo(x + 2, y + 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(x, y + 10);
+        ctx.lineTo(x + 8, y - 8);
+        ctx.lineTo(x + 13, y + 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(216, 180, 254, 0.25)';
+        ctx.fillRect(x - 5, y - 10, 2, 12);
+      } else if (p < 0.2) {
+        // Lava vent
+        const g = 0.5 + 0.3 * Math.sin(time * 3 + p * 30);
+        ctx.fillStyle = '#1a0a08';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 17, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 100, 20, ${g})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 11, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 230, 140, ${g * 0.6})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y - 1, 5, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        lights.push({ x, y, phase: p * 50, vent: true });
+      } else if (p < 0.28) {
+        // Ash rocks
+        ctx.fillStyle = '#3a2a2a';
+        ctx.beginPath();
+        ctx.arc(x - 6, y, 8, 0, Math.PI * 2);
+        ctx.arc(x + 7, y + 3, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
+    // crypt: occasional rubble
+    if (p < 0.06) {
+      ctx.fillStyle = 'rgba(60, 50, 72, 0.9)';
+      ctx.fillRect(x - 6, y - 4, 9, 7);
+      ctx.fillRect(x + 4, y + 2, 6, 5);
+    }
+  }
+
   _drawTorchLighting(ctx, state, camX, camY, w, h, theme, time) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -457,8 +715,8 @@ export class GameRenderer {
     ctx.arc(state.hero.x, state.hero.y, 155, 0, Math.PI * 2);
     ctx.fill();
 
-    // Wall torch pools
-    for (const t of state.torches) {
+    // Torch / brazier / candle pools
+    for (const t of this._lights || state.torches) {
       if (t.x < camX - 180 || t.x > camX + w + 180 || t.y < camY - 180 || t.y > camY + h + 180) continue;
       const flick = 1 + Math.sin(time * 10 + t.phase) * 0.06;
       const r = 130 * flick;
@@ -723,16 +981,19 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    const flash = e.hitFlash > 0;
-    const spriteKey = e.isBoss ? `boss_${e.bossId}` : `enemy_${e.typeKey}`;
+    const fuseBlink = e.fuseTimer >= 0 && Math.sin(time * (18 + (1 - Math.max(0, e.fuseTimer) / (e.fuseTime || 1)) * 30)) > 0;
+    const flash = e.hitFlash > 0 || fuseBlink;
+    const spriteKey = e.isBoss ? `boss_${e.bossId}` : e.spriteKey || `enemy_${e.typeKey}`;
     const sprite = flash ? getFlashSprite(spriteKey) : getSprite(spriteKey);
 
     if (sprite) {
       let targetH = 50;
       if (e.isBoss) targetH = 118;
+      else if (e.drawH) targetH = e.drawH;
       else if (e.role === 'tank') targetH = 72;
       else if (e.role === 'fast') targetH = 44;
       else if (e.role === 'ranged') targetH = 54;
+      targetH = Math.round(targetH * (e.drawScale || 1));
       const targetW = (sprite.width / sprite.height) * targetH;
 
       // Ground shadow
@@ -750,6 +1011,26 @@ export class GameRenderer {
         ctx.stroke();
       }
 
+      // Elite: pulsing golden ring
+      if (e.elite) {
+        const a = 0.5 + Math.sin(time * 6 + e.phase) * 0.25;
+        ctx.strokeStyle = `rgba(250, 204, 21, ${a})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, e.radius * 0.65, e.radius * 1.35, e.radius * 0.66, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(250, 204, 21, ${a * 0.18})`;
+        ctx.fill();
+      }
+      // Exploder fuse: growing red warning circle
+      if (e.fuseTimer >= 0) {
+        const k = 1 - Math.max(0, e.fuseTimer) / (e.fuseTime || 1);
+        ctx.fillStyle = `rgba(239, 68, 68, ${0.12 + k * 0.25})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.radius * (1.2 + k * 1.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Per-archetype bob (vertical only: keeps the pixel art crisp)
       const freq = e.role === 'fast' ? 15 : e.isBoss ? 6 : 10;
       const bob = e.role === 'fast'
@@ -757,8 +1038,15 @@ export class GameRenderer {
         : Math.abs(Math.sin(time * freq + e.phase)) * (e.isBoss ? 4 : 3);
       this._blitCrisp(ctx, spriteKey, targetH, 0, -bob - targetH * 0.14, {
         flash,
+        filter: e.filter || null,
         flip: heroX < e.x
       });
+      if (e.elite) {
+        ctx.font = '900 13px -apple-system, "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#facc15';
+        ctx.fillText('★', 0, -targetH * 0.64 - 12);
+      }
 
       // Mini HP bar for damaged non-boss enemies
       if (!e.isBoss && e.hp < e.maxHp) {
@@ -1050,7 +1338,9 @@ export class GameRenderer {
   _drawFloatingTexts(ctx, texts) {
     for (const ft of texts) {
       const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.6);
-      const scale = ft.isCrit ? 1.25 : 1.0;
+      const age = ft.maxLife - ft.life;
+      const pop = ft.isCrit ? 1 + Math.max(0, 0.6 - age * 4) : 1;
+      const scale = (ft.isCrit ? 1.6 : 1.0) * pop;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.font = `900 ${Math.round(14 * scale)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;

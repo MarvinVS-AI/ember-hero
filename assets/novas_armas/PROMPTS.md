@@ -103,3 +103,49 @@ Pixel art game sprite, dark fantasy style, simple and readable at small size, da
 ```
 
 > O **Raio em Cadeia** no jogo é uma linha que liga um monstro ao outro; esse eu melhoro no código (brilho, galhos, faíscas), sem precisar de imagem.
+
+---
+
+## Parte 3 — Ícones das armaduras (8 ícones)
+
+Salve nesta pasta com o nome indicado. Mesmo estilo dos ícones das armas.
+
+### icon_iron_helm.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A sturdy dark iron knight helmet with a narrow eye slit, riveted plates and small glowing orange ember cracks (#ff9642), seen from a slight front angle, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_hunter_hood.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A dark green and brown leather hunter's hood with a shadowed face opening, a cloth mask and a small golden clasp (#fbbf24), seen from a slight front angle, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_plate_chest.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A heavy dark steel plate chestplate cuirass with layered shoulder pauldrons, gold trim (#fbbf24) and a glowing orange ember emblem in the center (#ff9642), front view, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_ember_robe.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A dark crimson mage robe with a hood folded on the shoulders, glowing orange ember embroidery (#ff9642) and small floating sparks, front view, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_iron_greaves.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A pair of dark iron armored leg greaves with knee guards, riveted plates and thin glowing orange cracks (#ff9642), front view, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_leather_pants.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A pair of worn dark brown leather adventurer pants with a belt, straps and small iron buckles, front view, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_iron_boots.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A pair of heavy dark iron armored boots with spiked toe caps and riveted plates, slight side angle, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
+
+### icon_swift_boots.png
+```
+Pixel art game item icon, dark fantasy style, detailed pixels with dark outline. A pair of light dark leather boots with small glowing icy blue wings on the ankles (#38bdf8) and a faint speed trail, slight side angle, centered, filling the frame. Single object, no text, no frame, no border. Plain solid pure green background (#00FF00). Square image.
+```
