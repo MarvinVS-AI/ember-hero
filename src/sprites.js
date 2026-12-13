@@ -23,6 +23,9 @@ const SPRITE_PATHS = {
   weapon_greatsword: './assets/sprites/weapon_greatsword.webp',
   hero_body_greatsword_noarm: './assets/sprites/hero_body_greatsword_noarm.webp',
   arm_greatsword: './assets/sprites/arm_greatsword.webp',
+  // 2D animated hero (no weapon in hand) + the greatsword drawn on its own in the fist
+  hero_anim: './assets/sprites/hero_anim.webp',
+  hero_sword: './assets/sprites/hero_sword.webp',
   // Projectiles (point to the right)
   proj_bolt: './assets/sprites/proj_bolt.webp',
   proj_dagger: './assets/sprites/proj_dagger.webp',
@@ -53,6 +56,72 @@ export const HERO_VARIANTS = {
   arcane_blast: { key: 'hero_staff', heightRatio: 206 / 189 }
 };
 
+// Animated hero sheet (assets/ficha_heroi/build_anim.py -> hero_anim.json).
+// One row per animation, cells of cellW x cellH, (anchorX, anchorY) = feet.
+// fist = front fist per frame, relative to the feet (sheet px); sword = blade
+// angle in degrees (0 = tip up, 90 = tip forward, 180 = tip down).
+export const HERO_ANIM = {
+  // offsetX: feet anchor -> hero x, so the head lines up with hero.webp
+  cellW: 206, cellH: 207, anchorX: 81, anchorY: 204, bodyH: 188, offsetX: -10, fistR: 8,
+  anims: {
+    idle: { row: 0, frames: 4, fist: [[33, -86], [35, -87], [33, -86], [35, -85]] },
+    walk: { row: 1, frames: 6, fist: [[36, -88], [33, -82], [29, -86], [36, -87], [31, -87], [33, -90]] },
+    dash: { row: 2, frames: 3, fist: [[67, -91], [109, -105], [58, -94]] },
+    // ready, wind-up (front fist raised above the hood), strike, follow-through (low), recover
+    attack: { row: 3, frames: 5, fist: [[52, -101], [38, -195], [68, -118], [87, -62], [52, -101]],
+      sword: [135, -55, 90, 162, 140] }
+  },
+  // Sword sprite (tip up). px/py = middle of the grip.
+  sword: { key: 'hero_sword', w: 42, h: 132, px: 21, py: 98, rest: 135 }
+};
+
+export function heroAnimKey(anim, i) {
+  return `hero_anim_${anim}_${i}`;
+}
+
+function sliceHeroAnim(img) {
+  const { cellW, cellH, anims } = HERO_ANIM;
+  const sw = img.naturalWidth || img.width;
+  const sh = img.naturalHeight || img.height;
+  for (const [name, a] of Object.entries(anims)) {
+    if ((a.row + 1) * cellH > sh) continue;
+    for (let i = 0; i < a.frames; i++) {
+      if ((i + 1) * cellW > sw) break;
+      const c = document.createElement('canvas');
+      c.width = cellW;
+      c.height = cellH;
+      c.getContext('2d').drawImage(img, i * cellW, a.row * cellH, cellW, cellH, 0, 0, cellW, cellH);
+      const key = heroAnimKey(name, i);
+      loaded[key] = c;
+      flashCache[key] = buildWhiteFlash(c);
+      // Fist overlay: a small round cut of the frame around the fist, drawn
+      // over the sword so the grip passes through the closed hand.
+      const f = a.fist && a.fist[i];
+      if (!f) continue;
+      const o = document.createElement('canvas');
+      o.width = cellW;
+      o.height = cellH;
+      const ox = o.getContext('2d');
+      ox.drawImage(c, 0, 0);
+      const cx = HERO_ANIM.anchorX + f[0], cy = HERO_ANIM.anchorY + f[1];
+      const r = f[2] || HERO_ANIM.fistR;
+      const g = ox.createRadialGradient(cx, cy, r * 0.75, cx, cy, r);
+      g.addColorStop(0, '#000');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ox.globalCompositeOperation = 'destination-in';
+      ox.fillStyle = g;
+      ox.fillRect(0, 0, cellW, cellH);
+      loaded[key + '_fist'] = o;
+      flashCache[key + '_fist'] = buildWhiteFlash(o);
+    }
+  }
+}
+
+// True when the animated hero (frames + separate sword) can be drawn.
+export function heroAnimReady() {
+  return !!(loaded[heroAnimKey('walk', 0)] && loaded.hero_sword);
+}
+
 export function getHeroVariant(style) {
   const v = HERO_VARIANTS[style];
   if (v && loaded[v.key]) return v;
@@ -79,6 +148,10 @@ function loadOne(key, src, attempt = 0) {
   img.decoding = 'async';
   img.onload = () => {
     loaded[key] = img;
+    if (key === 'hero_anim') {
+      sliceHeroAnim(img);
+      return;
+    }
     if (!NO_FLASH.has(key)) {
       flashCache[key] = buildWhiteFlash(img);
     }

@@ -1,6 +1,6 @@
 import { RARITIES } from './data.js';
 import { drawPixelHero, HERO_THEMES } from './pixelHero.js';
-import { getSprite, getFlashSprite, getCrispSprite, getHeroVariant } from './sprites.js';
+import { getSprite, getFlashSprite, getCrispSprite, getHeroVariant, HERO_ANIM, heroAnimKey, heroAnimReady } from './sprites.js';
 
 // Player projectile sprites: h = drawn height in multiples of p.radius,
 // head = anchor the front (orb head) on the projectile position.
@@ -290,7 +290,12 @@ export class GameRenderer {
     for (const ghost of state.afterimages) {
       ctx.save();
       ctx.globalAlpha = ghost.alpha * 0.42;
-      if (heroFlash) {
+      if (state.stats.weaponTemplate.style === 'melee_arc' && heroAnimReady()) {
+        const M = HERO_ANIM, k = 56 / 189, flip = Math.cos(hero.facing) < -0.15;
+        this._blitCrisp(ctx, heroAnimKey('dash', 1), M.cellH * k,
+          ghost.x + (M.cellW / 2 - M.anchorX + M.offsetX) * k * (flip ? -1 : 1),
+          ghost.y - 6 + 94.5 * k + (M.cellH / 2 - M.anchorY) * k, { flash: true, flip });
+      } else if (heroFlash) {
         this._blitCrisp(ctx, ghostVar.key, 56 * ghostVar.heightRatio, ghost.x, ghost.y - 6, { flash: true, flip: Math.cos(hero.facing) < -0.15 });
       } else {
         ctx.fillStyle = '#ffb347';
@@ -319,6 +324,7 @@ export class GameRenderer {
       invuln: hero.invulnTimer,
       hitFlash: hero.hitFlash,
       dashing: hero.dashTimer > 0,
+      dashT: hero.dashTimer,
       swingT: hero.swingT,
       attackTimer: hero.attackTimer,
       attackInterval: hero.attackInterval,
@@ -883,6 +889,12 @@ export class GameRenderer {
       ctx.ellipse(h.x, h.y + 15, targetW * 0.34, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Animated 2D hero (greatsword only): frames + sword drawn in the fist
+      if (h.weaponStyle === 'melee_arc' && heroAnimReady()) {
+        this._drawHeroAnim(ctx, h, time, targetH, theme, facingLeft);
+        return;
+      }
+
       // Walk hop / idle breathing (vertical only, so the pixels stay on the grid)
       const bob = h.dashing ? 2 : h.moving ? Math.abs(Math.sin(time * 14)) * 4.5 : Math.sin(time * 3.4) * 1.2;
 
@@ -914,6 +926,65 @@ export class GameRenderer {
       hitFlash: h.hitFlash > 0,
       dashing: !!h.dashing
     });
+  }
+
+  /**
+   * Picks the hero animation frame + sword angle from the hero state.
+   * Returns { anim, i, sword (deg), lunge (css px) }.
+   */
+  _heroAnimPose(h, time) {
+    const A = HERO_ANIM.anims;
+    const sw = HERO_ANIM.sword;
+    const hasAttack = A.attack && getSprite(heroAnimKey('attack', A.attack.frames - 1));
+    if (h.dashing) {
+      const p = 1 - Math.max(0, Math.min(1, (h.dashT || 0) / 0.2));
+      const i = Math.min(A.dash.frames - 1, Math.floor(p * A.dash.frames));
+      return { anim: 'dash', i, sword: A.dash.sword ? A.dash.sword[i] : 140, lunge: 0 };
+    }
+    const base = h.moving
+      ? { anim: 'walk', i: Math.floor(time * 10) % A.walk.frames }
+      : { anim: 'idle', i: Math.floor(time * 3.5) % A.idle.frames };
+    if (hasAttack) {
+      const t = h.swingT == null ? 9 : h.swingT;
+      const windup = Math.min(0.16, (h.attackInterval || 1) * 0.35);
+      let i = -1;
+      if (h.attackTimer > 0 && h.attackTimer < windup && t > 0.07) i = 1;
+      else if (t < 0.07) i = 2;
+      else if (t < 0.17) i = 3;
+      else if (t < 0.33) i = 4;
+      if (i >= 0) return { anim: 'attack', i, sword: A.attack.sword[i], lunge: 0 };
+    }
+    // No attack frames yet: keep the body frame and swing only the sword
+    const swing = swingPose(h);
+    return { ...base, sword: sw.rest + (swing.angle * 1.45 * 180) / Math.PI, lunge: swing.lunge };
+  }
+
+  _drawHeroAnim(ctx, h, time, targetH, theme, facingLeft) {
+    const M = HERO_ANIM;
+    const pose = this._heroAnimPose(h, time);
+    const a = M.anims[pose.anim];
+    const k = targetH / 189; // css px per sheet px (same body size as hero.webp)
+    const dir = facingLeft ? -1 : 1;
+    const opts = { flash: h.hitFlash > 0, filter: theme.filter, flip: facingLeft };
+    const feetX = h.x + (pose.lunge + M.offsetX * k) * dir;
+    const feetY = h.y - 6 + 94.5 * k;
+    this._blitCrisp(ctx, heroAnimKey(pose.anim, pose.i), M.cellH * k,
+      feetX + (M.cellW / 2 - M.anchorX) * k * dir, feetY + (M.cellH / 2 - M.anchorY) * k, opts);
+
+    // Sword in the front fist
+    const s = M.sword;
+    const img = getCrispSprite(s.key, s.h * k * this.dpr, opts);
+    const fist = a.fist[pose.i];
+    if (!img || !fist) return;
+    ctx.save();
+    ctx.translate(feetX + fist[0] * k * dir, feetY + fist[1] * k);
+    ctx.scale(dir * k, k); // sheet pixels, facing right
+    ctx.rotate((pose.sword * Math.PI) / 180);
+    ctx.drawImage(img, -s.px, -s.py, s.w, s.h);
+    ctx.restore();
+    // Closed hand over the grip
+    this._blitCrisp(ctx, heroAnimKey(pose.anim, pose.i) + '_fist', M.cellH * k,
+      feetX + (M.cellW / 2 - M.anchorX) * k * dir, feetY + (M.cellH / 2 - M.anchorY) * k, opts);
   }
 
   /**

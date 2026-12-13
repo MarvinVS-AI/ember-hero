@@ -1,0 +1,25 @@
+{
+ "cellW": 206,
+ "cellH": 207,
+ "anchorX": 81,
+ "anchorY": 204,
+ "bodyH": 188.0,
+ "anims": {
+  "idle": {
+   "row": 0,
+   "frames": 4
+  },
+  "walk": {
+   "row": 1,
+   "frames": 6
+  },
+  "dash": {
+   "row": 2,
+   "frames": 3
+  },
+  "attack": {
+   "row": 3,
+   "frames": 5
+  }
+ }
+}
