@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ember-hero-v22';
+const CACHE_NAME = 'ember-hero-v23';
 const ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const ASSETS = [
   './assets/sprites/enemy_summoner.webp',
   './assets/sprites/enemy_imp.webp',
   './assets/sprites/enemy_golem.webp',
+  './assets/sprites/floor_catacomb.webp',
   './assets/sprites/boss_bone_warden.webp',
   './assets/sprites/boss_crimson_reaver.webp',
   './assets/sprites/boss_ember_overlord.webp',

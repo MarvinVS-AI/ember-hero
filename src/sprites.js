@@ -11,6 +11,7 @@ const SPRITE_PATHS = {
   enemy_summoner: './assets/sprites/enemy_summoner.webp',
   enemy_imp: './assets/sprites/enemy_imp.webp',
   enemy_golem: './assets/sprites/enemy_golem.webp',
+  floor_catacomb: './assets/sprites/floor_catacomb.webp',
   boss_bone_warden: './assets/sprites/boss_bone_warden.webp',
   boss_crimson_reaver: './assets/sprites/boss_crimson_reaver.webp',
   boss_ember_overlord: './assets/sprites/boss_ember_overlord.webp',
@@ -31,7 +32,7 @@ const SPRITE_PATHS = {
 };
 
 // No white hit-flash needed for these
-const NO_FLASH = new Set(['hero_portrait', 'proj_bolt', 'proj_dagger', 'proj_arcane_orb', 'proj_fire_orb', 'proj_orbit_blade']);
+const NO_FLASH = new Set(['hero_portrait', 'proj_bolt', 'proj_dagger', 'proj_arcane_orb', 'proj_fire_orb', 'proj_orbit_blade', 'floor_catacomb']);
 
 // Hero sprite per weapon style. heightRatio = canvas height / hero.webp height,
 // so the body is drawn at the same size whatever the weapon.

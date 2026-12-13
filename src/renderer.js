@@ -383,15 +383,26 @@ export class GameRenderer {
     if (map === 'corridor') this._drawCorridorOutside(ctx, wb, camX, camY, w, h, scenery, time);
 
     if (x1 > x0 && y1 > y0) {
-      ctx.fillStyle = theme.grout;
-      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      const startCol = Math.floor(x0 / tile);
-      const endCol = Math.ceil(x1 / tile);
-      const startRow = Math.floor(y0 / tile);
-      const endRow = Math.ceil(y1 / tile);
-      for (let r = startRow; r < endRow; r++) {
-        for (let c = startCol; c < endCol; c++) {
-          this._drawFloorTile(ctx, scenery, c * tile, r * tile, tile, hash2(c, r), hash2(c + 91, r - 37), theme, time);
+      const floorImg = scenery === 'catacomb' ? getSprite('floor_catacomb') : null;
+      if (floorImg) {
+        // Seamless painted texture tiled across the world (anchored at world origin)
+        if (!this._floorPattern || this._floorPatternImg !== floorImg) {
+          this._floorPattern = ctx.createPattern(floorImg, 'repeat');
+          this._floorPatternImg = floorImg;
+        }
+        ctx.fillStyle = this._floorPattern;
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      } else {
+        ctx.fillStyle = theme.grout;
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        const startCol = Math.floor(x0 / tile);
+        const endCol = Math.ceil(x1 / tile);
+        const startRow = Math.floor(y0 / tile);
+        const endRow = Math.ceil(y1 / tile);
+        for (let r = startRow; r < endRow; r++) {
+          for (let c = startCol; c < endCol; c++) {
+            this._drawFloorTile(ctx, scenery, c * tile, r * tile, tile, hash2(c, r), hash2(c + 91, r - 37), theme, time);
+          }
         }
       }
       // Props on a coarse grid (decoration only, no collision)
